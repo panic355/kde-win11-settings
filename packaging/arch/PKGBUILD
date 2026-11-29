@@ -15,12 +15,13 @@ depends=(
   'plasma5support'    # runs the shell commands behind every page
   'plasma-workspace'  # plasmashell (backgrounds), task manager model (video wallpaper)
   'kconfig'           # kreadconfig6 / kwriteconfig6
+  'qt6-tools'         # qdbus6, used by most pages
+  'libkscreen'        # kscreen-doctor (Display, Personalization)
   'systemsettings'    # opens KDE's own modules for anything not covered
   'python'            # helpers and the Steam Controller bridge
 )
 makedepends=('git')
 optdepends=(
-  'kscreen: Display page (kscreen-doctor)'
   'libpulse: Sound page and volume mixer (pactl)'
   'wireplumber: volume control (wpctl)'
   'networkmanager: Network and Wi-Fi pages (nmcli)'
@@ -35,7 +36,10 @@ optdepends=(
   'goverlay: OptiScaler page'
   'python-yaml: Lutris games on the OptiScaler page'
   'sdl3: Steam Controller bridge'
-  'steam: udev rules the Steam Controller bridge needs'
+  'steam-devices: udev rules that give the Steam Controller bridge access to the controller'
+  'ffmpeg: thumbnails for video backgrounds'
+  'vulkan-tools: GPU and driver info on the Gaming page (vulkaninfo)'
+  'pciutils: graphics card on the About page (lspci)'
 )
 provides=("$_name")
 conflicts=("$_name")

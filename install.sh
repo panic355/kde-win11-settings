@@ -2,6 +2,20 @@
 # Installs the app for the current user and adds it to the app launcher. Safe to re-run.
 set -e
 SRC="$(dirname "$(readlink -f "$0")")"
+
+# ---- ./install.sh --uninstall: remove this home-folder install (e.g. before switching to the package)
+if [ "$1" = "--uninstall" ]; then
+    systemctl --user disable --now kde-win11-settings-controller.service 2>/dev/null || true
+    rm -rf -- "$HOME/.local/share/kde-win11-settings" "$HOME/.local/share/plasma/wallpapers/org.kde.win11settings.video"
+    rm -f -- "$HOME/.local/bin/kde-win11-settings" \
+             "$HOME/.local/share/applications/org.qt-project.kde-win11-settings.desktop" \
+             "$HOME/.local/share/icons/hicolor/scalable/apps/org.qt-project.kde-win11-settings.svg" \
+             "$HOME/.config/systemd/user/kde-win11-settings-controller.service"
+    systemctl --user daemon-reload 2>/dev/null || true
+    command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
+    echo "Removed the home-folder install. Your settings (~/.config/kde-win11-settingsrc) are kept."
+    exit 0
+fi
 DEST="$HOME/.local/share/kde-win11-settings"
 
 # ---- requirements --------------------------------------------------------------

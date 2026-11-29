@@ -38,6 +38,9 @@ This builds `kde-win11-settings-git` from the latest commit and installs it syst
 (`/usr/share/kde-win11-settings`, launcher entry, icon, video wallpaper plugin and the
 controller bridge's user service).
 
+If you used `./install.sh` before, remove that copy first with `./install.sh --uninstall`:
+files in your home folder take priority over the package's.
+
 **Just for your user, without a package:**
 
 ```sh
@@ -46,6 +49,7 @@ controller bridge's user service).
 
 This installs to `~/.local/share/kde-win11-settings` and adds **Settings (Fluent)** to the app
 launcher. Run it again after changes. Start it from a terminal with `kde-win11-settings`.
+`./install.sh --uninstall` removes it again.
 
 ## License
 

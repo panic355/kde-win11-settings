@@ -3,7 +3,7 @@ Description=Steam Controller bridge for Settings (Fluent): virtual Xbox pad with
 After=graphical-session.target
 
 [Service]
-# @APPDIR@ is replaced when installing (install.sh: ~/.local/share/…, package: /usr/share/…)
+# The bridge path below is filled in when installing (install.sh: ~/.local/share/…, package: /usr/share/…)
 ExecStart=/usr/bin/python3 -I @APPDIR@/bridge/steam-controller-bridge.py
 Restart=on-failure
 RestartSec=3
