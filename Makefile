@@ -13,6 +13,7 @@ install:
 	cp -r --no-preserve=ownership main.qml Theme.qml Shell.qml components pages icons bridge helpers $(DESTDIR)$(APPDIR)/
 	install -m 755 kde-win11-settings $(DESTDIR)$(APPDIR)/kde-win11-settings
 	find $(DESTDIR)$(APPDIR) -name __pycache__ -prune -exec rm -rf {} +
+	rm -f $(DESTDIR)$(APPDIR)/bridge/kde-win11-settings-controller.service $(DESTDIR)$(APPDIR)/icons/make_icon.py
 	find $(DESTDIR)$(APPDIR) -type d -exec chmod 755 {} +
 	find $(DESTDIR)$(APPDIR) -type f ! -name kde-win11-settings -exec chmod 644 {} +
 	ln -sf ../share/kde-win11-settings/kde-win11-settings $(DESTDIR)$(PREFIX)/bin/kde-win11-settings
