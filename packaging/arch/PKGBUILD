@@ -1,0 +1,62 @@
+# Maintainer: panic355 <49642955+panic355@users.noreply.github.com>
+# Builds the latest commit from GitHub. To build your local checkout instead:
+#   _repo="git+file://$PWD/../.." makepkg -si        (run in packaging/arch)
+pkgname=kde-win11-settings-git
+_name=kde-win11-settings
+pkgver=r0
+pkgrel=1
+pkgdesc="Windows 11-style settings app for KDE Plasma 6"
+arch=('any')
+url="https://github.com/panic355/kde-win11-settings"
+license=('GPL-2.0-or-later')
+depends=(
+  'qt6-declarative'   # qml6 runner, QtQuick, QtCore
+  'kirigami'
+  'plasma5support'    # runs the shell commands behind every page
+  'plasma-workspace'  # plasmashell (backgrounds), task manager model (video wallpaper)
+  'kconfig'           # kreadconfig6 / kwriteconfig6
+  'systemsettings'    # opens KDE's own modules for anything not covered
+  'python'            # helpers and the Steam Controller bridge
+)
+makedepends=('git')
+optdepends=(
+  'kscreen: Display page (kscreen-doctor)'
+  'libpulse: Sound page and volume mixer (pactl)'
+  'wireplumber: volume control (wpctl)'
+  'networkmanager: Network and Wi-Fi pages (nmcli)'
+  'bluez-utils: Bluetooth page (bluetoothctl)'
+  'qt6-multimedia: video wallpaper plugin'
+  'mpv: Wallpaper Engine video wallpapers'
+  'flatpak: Flatpak apps and updates'
+  'pacman-contrib: faster update check (checkupdates)'
+  'fwupd: firmware updates'
+  'mangohud: MangoHud page'
+  'gamemode: GameMode page'
+  'goverlay: OptiScaler page'
+  'python-yaml: Lutris games on the OptiScaler page'
+  'sdl3: Steam Controller bridge'
+  'steam: udev rules the Steam Controller bridge needs'
+)
+provides=("$_name")
+conflicts=("$_name")
+source=("$_name::${_repo:-git+https://github.com/panic355/kde-win11-settings.git}")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_name"
+  printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+check() {
+  cd "$_name"
+  # the Python parts need nothing but python; the QML tests need a display, so skip them here
+  python3 -I tests/test_ini.py >/dev/null
+  python3 -I tests/test_bgmod_clean.py >/dev/null
+  python3 -I tools/gen-search-index.py --check
+}
+
+package() {
+  cd "$_name"
+  make DESTDIR="$pkgdir" PREFIX=/usr install
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

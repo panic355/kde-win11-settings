@@ -43,7 +43,7 @@ cp -r "$SRC"/wallpaper-plugin/. "$PLUGDIR"/
 
 # ---- Steam Controller bridge (Gaming → Controllers); only enabled from the app -----
 mkdir -p "$HOME/.config/systemd/user"
-cp "$SRC/bridge/kde-win11-settings-controller.service" "$HOME/.config/systemd/user/"
+sed "s|@APPDIR@|%h/.local/share/kde-win11-settings|" "$SRC/bridge/kde-win11-settings-controller.service" > "$HOME/.config/systemd/user/kde-win11-settings-controller.service"
 systemctl --user daemon-reload 2>/dev/null || true
 # restart it if it's running so it picks up the new version
 systemctl --user try-restart kde-win11-settings-controller.service 2>/dev/null || true

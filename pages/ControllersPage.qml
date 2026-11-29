@@ -7,7 +7,8 @@ import "../components"
 Page {
     id: p
     readonly property string unit: "kde-win11-settings-controller.service"
-    readonly property string dir: "$HOME/.local/share/kde-win11-settings/bridge"
+    // next to the app, wherever it's installed (~/.local/share or /usr/share)
+    readonly property string dir: decodeURIComponent(Qt.resolvedUrl("../bridge").toString().replace(/^file:\/\//, ""))
     readonly property string runDir: "${XDG_RUNTIME_DIR:-/tmp}/kde-win11-settings"
 
     property var pads: []            // [{ name, vendor, product }]

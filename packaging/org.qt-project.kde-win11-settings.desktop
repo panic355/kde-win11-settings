@@ -1,0 +1,29 @@
+[Desktop Entry]
+Type=Application
+Name=Settings (Fluent)
+Comment=Windows 11-style settings for KDE Plasma
+Exec=kde-win11-settings
+Icon=org.qt-project.kde-win11-settings
+Categories=Settings;Qt;KDE;
+StartupWMClass=org.qt-project.kde-win11-settings
+Actions=display;background;gaming;update;
+
+[Desktop Action display]
+Name=Display
+Icon=monitor-symbolic
+Exec=kde-win11-settings --page=display
+
+[Desktop Action background]
+Name=Background
+Icon=folder-pictures-symbolic
+Exec=kde-win11-settings --page=background
+
+[Desktop Action gaming]
+Name=Gaming
+Icon=input-gamepad-symbolic
+Exec=kde-win11-settings --page=gaming
+
+[Desktop Action update]
+Name=Updates
+Icon=system-software-update-symbolic
+Exec=kde-win11-settings --page=update

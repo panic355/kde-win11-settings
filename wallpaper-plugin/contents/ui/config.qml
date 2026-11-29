@@ -35,7 +35,7 @@ ColumnLayout {
     Button {
         text: "Open Background settings"
         icon.name: "preferences-desktop-wallpaper"
-        onClicked: exec.connectSource("setsid -f sh -c '\"$HOME/.local/share/kde-win11-settings/kde-win11-settings\" --page=background:video || gtk-launch org.qt-project.kde-win11-settings' >/dev/null 2>&1")
+        onClicked: exec.connectSource("setsid -f sh -c 'kde-win11-settings --page=background:video || \"$HOME/.local/share/kde-win11-settings/kde-win11-settings\" --page=background:video || gtk-launch org.qt-project.kde-win11-settings' >/dev/null 2>&1")
     }
     Item { Layout.fillHeight: true }
 }

@@ -3,7 +3,8 @@ Description=Steam Controller bridge for Settings (Fluent): virtual Xbox pad with
 After=graphical-session.target
 
 [Service]
-ExecStart=/usr/bin/python3 -I %h/.local/share/kde-win11-settings/bridge/steam-controller-bridge.py
+# @APPDIR@ is replaced when installing (install.sh: ~/.local/share/…, package: /usr/share/…)
+ExecStart=/usr/bin/python3 -I @APPDIR@/bridge/steam-controller-bridge.py
 Restart=on-failure
 RestartSec=3
 

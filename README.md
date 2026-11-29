@@ -26,12 +26,30 @@ anything it doesn't cover itself.
 
 ## Install
 
+**Arch Linux (package):**
+
+```sh
+git clone https://github.com/panic355/kde-win11-settings.git
+cd kde-win11-settings/packaging/arch
+makepkg -si
+```
+
+This builds `kde-win11-settings-git` from the latest commit and installs it system-wide
+(`/usr/share/kde-win11-settings`, launcher entry, icon, video wallpaper plugin and the
+controller bridge's user service).
+
+**Just for your user, without a package:**
+
 ```sh
 ./install.sh
 ```
 
-Installs to `~/.local/share/kde-win11-settings` and adds **Settings (Fluent)** to the app
-launcher. Run it again after changes. Start from a terminal with `kde-win11-settings`.
+This installs to `~/.local/share/kde-win11-settings` and adds **Settings (Fluent)** to the app
+launcher. Run it again after changes. Start it from a terminal with `kde-win11-settings`.
+
+## License
+
+GPL-2.0-or-later, see [LICENSE](LICENSE).
 
 ## Development
 
