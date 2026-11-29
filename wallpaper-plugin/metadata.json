@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [ { "Name": "Settings (Fluent)" } ],
+        "Description": "Plays a looping video as the desktop background",
+        "Icon": "video-x-generic",
+        "Id": "org.kde.win11settings.video",
+        "License": "GPL-2.0-or-later",
+        "Name": "Video",
+        "Version": "1.0"
+    },
+    "X-Plasma-MainScript": "ui/main.qml"
+}

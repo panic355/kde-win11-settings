@@ -1,0 +1,24 @@
+#!/bin/sh
+# Launcher for the Windows 11-style KDE Settings app
+DIR="$(dirname "$(readlink -f "$0")")"
+QML="$(command -v qml6)"
+if [ -z "$QML" ]; then
+    echo "kde-win11-settings: qml6 not found (install qt6-declarative)" >&2
+    exit 1
+fi
+export QT_QUICK_CONTROLS_STYLE=Basic
+# The qml6 runner sets the Qt logo as the window icon and sends it to KWin, which then
+# shows it in the title bar. Don't send it, so KWin uses our .desktop file's icon instead.
+export QT_WAYLAND_DISABLED_INTERFACES="${QT_WAYLAND_DISABLED_INTERFACES:+$QT_WAYLAND_DISABLED_INTERFACES,}xdg_toplevel_icon_manager_v1"
+# Qt builds the Wayland app ID from the name the runner was started as. Start qml6
+# through a link called "kde-win11-settings" so the window gets its own ID
+# (org.qt-project.kde-win11-settings) and the taskbar can match it to our .desktop
+# file and icon, instead of showing the generic Qt one.
+# The link lives in a private directory (never a shared /tmp path another user could swap).
+BASE="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}"
+RUNNER="$BASE/kde-win11-settings-runner/kde-win11-settings"
+if [ "$(readlink "$RUNNER" 2>/dev/null)" != "$QML" ]; then
+    mkdir -p -m 700 "$(dirname "$RUNNER")"
+    ln -sfn "$QML" "$RUNNER"
+fi
+exec "$RUNNER" -a widget "$DIR/main.qml" -- "$@"
