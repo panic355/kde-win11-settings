@@ -1,9 +1,7 @@
 # Maintainer: panic355 <49642955+panic355@users.noreply.github.com>
-# Builds the latest commit from GitHub. To build your local checkout instead:
-#   _repo="git+file://$PWD/../.." makepkg -si        (run in packaging/arch)
-pkgname=kde-win11-settings-git
-_name=kde-win11-settings
-pkgver=r0
+# Builds the tagged release v$pkgver (the package attached to GitHub releases).
+pkgname=kde-win11-settings
+pkgver=0.1.0
 pkgrel=1
 pkgdesc="Windows 11-style settings app for KDE Plasma 6"
 arch=('any')
@@ -41,18 +39,12 @@ optdepends=(
   'vulkan-tools: GPU and driver info on the Gaming page (vulkaninfo)'
   'pciutils: graphics card on the About page (lspci)'
 )
-provides=("$_name")
-conflicts=("$_name")
-source=("$_name::${_repo:-git+https://github.com/panic355/kde-win11-settings.git}")
+conflicts=('kde-win11-settings-git')
+source=("$pkgname::git+https://github.com/panic355/kde-win11-settings.git#tag=v$pkgver")
 sha256sums=('SKIP')
 
-pkgver() {
-  cd "$_name"
-  printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
-}
-
 check() {
-  cd "$_name"
+  cd "$pkgname"
   # the Python parts need nothing but python; the QML tests need a display, so skip them here
   python3 -I tests/test_ini.py >/dev/null
   python3 -I tests/test_bgmod_clean.py >/dev/null
@@ -60,7 +52,7 @@ check() {
 }
 
 package() {
-  cd "$_name"
+  cd "$pkgname"
   make DESTDIR="$pkgdir" PREFIX=/usr install
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

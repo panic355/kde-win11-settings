@@ -26,17 +26,24 @@ anything it doesn't cover itself.
 
 ## Install
 
-**Arch Linux (package):**
+**Arch Linux, ready-made package:** download `kde-win11-settings-<version>-any.pkg.tar.zst` from
+[Releases](https://github.com/panic355/kde-win11-settings/releases) and install it:
+
+```sh
+sudo pacman -U kde-win11-settings-*-any.pkg.tar.zst
+```
+
+**Arch Linux, build it yourself:**
 
 ```sh
 git clone https://github.com/panic355/kde-win11-settings.git
-cd kde-win11-settings/packaging/arch
+cd kde-win11-settings/packaging/arch/kde-win11-settings       # latest release
+# or: cd kde-win11-settings/packaging/arch/kde-win11-settings-git   (latest commit)
 makepkg -si
 ```
 
-This builds `kde-win11-settings-git` from the latest commit and installs it system-wide
-(`/usr/share/kde-win11-settings`, launcher entry, icon, video wallpaper plugin and the
-controller bridge's user service).
+Either way it installs system-wide (`/usr/share/kde-win11-settings`, launcher entry, icon,
+video wallpaper plugin and the controller bridge's user service).
 
 If you used `./install.sh` before, remove that copy first with `./install.sh --uninstall`:
 files in your home folder take priority over the package's.
