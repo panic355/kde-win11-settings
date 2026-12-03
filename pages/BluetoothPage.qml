@@ -103,13 +103,13 @@ Page {
     }
 
     SectionLabel { text: "Device settings" }
-    SettingCard { icon: "input-mouse-symbolic"; title: "Mouse"; description: "Pointer speed, acceleration, scrolling"; external: true; clickable: true; onClicked: sh.kcm("kcm_mouse") }
-    SettingCard { icon: "input-touchpad-symbolic"; title: "Touchpad"; description: "Taps, gestures, scrolling, sensitivity"; external: true; clickable: true; onClicked: sh.kcm("kcm_touchpad") }
-    SettingCard { icon: "input-keyboard-symbolic"; title: "Keyboard"; description: "Layouts, repeat delay, NumLock"; external: true; clickable: true; onClicked: sh.kcm("kcm_keyboard") }
+    SettingCard { requires: "kde"; icon: "input-mouse-symbolic"; title: "Mouse"; description: "Pointer speed, acceleration, scrolling"; external: true; clickable: true; onClicked: sh.kcm("kcm_mouse") }
+    SettingCard { requires: "kde"; icon: "input-touchpad-symbolic"; title: "Touchpad"; description: "Taps, gestures, scrolling, sensitivity"; external: true; clickable: true; onClicked: sh.kcm("kcm_touchpad") }
+    SettingCard { requires: "kde"; icon: "input-keyboard-symbolic"; title: "Keyboard"; description: "Layouts, repeat delay, NumLock"; external: true; clickable: true; onClicked: sh.kcm("kcm_keyboard") }
     SettingCard { icon: "input-gamepad-symbolic"; title: "Game controllers"; external: true; clickable: true; onClicked: sh.kcm("kcm_gamecontroller") }
     SettingCard { icon: "printer-symbolic"; title: "Printers & scanners"; external: true; clickable: true; onClicked: sh.kcm("kcm_printer_manager") }
-    SettingCard { icon: "drive-removable-media-symbolic"; title: "AutoPlay"; description: "Defaults for removable drives and memory cards"; external: true; clickable: true; onClicked: sh.kcm("kcm_solid_actions") }
+    SettingCard { requires: "kde"; icon: "drive-removable-media-symbolic"; title: "AutoPlay"; description: "Defaults for removable drives and memory cards"; external: true; clickable: true; onClicked: sh.kcm("kcm_solid_actions") }
 
     SectionLabel { text: "Related settings" }
-    SettingCard { icon: "preferences-system-bluetooth-symbolic"; title: "More Bluetooth settings"; description: "Adapter name, discoverability, file transfer"; external: true; clickable: true; onClicked: sh.kcm("kcm_bluetooth") }
+    SettingCard { requires: "kde"; icon: "preferences-system-bluetooth-symbolic"; title: "More Bluetooth settings"; description: "Adapter name, discoverability, file transfer"; external: true; clickable: true; onClicked: sh.kcm("kcm_bluetooth") }
 }

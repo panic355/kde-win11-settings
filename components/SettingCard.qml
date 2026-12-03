@@ -16,16 +16,22 @@ Rectangle {
     property int iconSize: 22
     property string iconFallback: ""
     property int descriptionLines: 3
+    // the desktop this setting works on ("kde" / "hyprland"); elsewhere it's shown dimmed and
+    // can't be changed, with a note saying where it works
+    property string requires: ""
+    readonly property bool available: typeof desk === "undefined" || desk.supports(requires)
+    readonly property string unavailableNote: available ? "" : "Only on " + desk.label(requires) + " · you're using " + desk.name
+    opacity: available && enabled ? 1 : 0.5
     signal clicked()
     default property alias trailing: trail.data
 
     // keyboard + screen readers: clickable cards behave like buttons
-    activeFocusOnTab: clickable
-    Keys.onReturnPressed: if (clickable) card.clicked()
-    Keys.onSpacePressed: if (clickable) card.clicked()
+    activeFocusOnTab: clickable && available
+    Keys.onReturnPressed: if (clickable && available) card.clicked()
+    Keys.onSpacePressed: if (clickable && available) card.clicked()
     Accessible.role: clickable ? Accessible.Button : Accessible.Grouping
     Accessible.name: title
-    Accessible.description: description
+    Accessible.description: available ? description : unavailableNote
     Accessible.onPressAction: if (clickable) card.clicked()
 
     Layout.fillWidth: true
@@ -41,8 +47,8 @@ Rectangle {
         id: ma
         anchors.fill: parent
         hoverEnabled: true
-        enabled: card.clickable
-        cursorShape: card.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+        enabled: card.clickable && card.available
+        cursorShape: card.clickable && card.available ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: card.clicked()
     }
 
@@ -83,7 +89,7 @@ Rectangle {
             spacing: 1
             Txt { text: card.title; Layout.fillWidth: true; visible: text !== "" }
             Txt {
-                text: card.description
+                text: card.available ? card.description : card.unavailableNote
                 visible: text !== ""
                 secondary: true
                 font.pixelSize: 12
@@ -92,7 +98,7 @@ Rectangle {
                 maximumLineCount: card.descriptionLines
             }
         }
-        RowLayout { id: trail; spacing: 12 }
+        RowLayout { id: trail; spacing: 12; enabled: card.available }
         K.Icon {
             visible: card.chevron || card.external
             source: card.external ? "window-new-symbolic" : "go-next-symbolic"

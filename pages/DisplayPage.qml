@@ -9,25 +9,35 @@ Page {
     property var outputs: []       // kscreen outputs
     property bool nightLight: false
     property var pendingRevert: null
+    property var pendingKeep: null     // Hyprland: saving a kept change (KDE saves by itself)
     property string error: ""
 
     function loadBrightness() {
         sh.run("for d in $(qdbus6 org.kde.ScreenBrightness | grep '/display'); do i=org.kde.ScreenBrightness.Display; echo \"$d|$(qdbus6 org.kde.ScreenBrightness $d $i.Label)|$(qdbus6 org.kde.ScreenBrightness $d $i.Brightness)|$(qdbus6 org.kde.ScreenBrightness $d $i.MaxBrightness)\"; done", o => {
+            if (desk.isHyprland) return
             displays = o.trim().split("\n").filter(l => l).map(l => { const f = l.split("|"); return { path: f[0], label: f[1], value: +f[2], max: +f[3] } })
         })
     }
     function load() {
+        if (desk.kind === "") return        // not detected yet: onKindChanged loads
+        if (desk.isHyprland) {
+            displays = []          // brightness goes through KDE's PowerDevil
+            sh.run(desk.hyprHelper + " monitors", o => { try { outputs = JSON.parse(o).sort((a, b) => a.x - b.x || a.y - b.y) } catch (e) {} })
+            desk.refreshHypr(() => nightLight = !!(desk.hypr.nightlight && desk.hypr.nightlight.on))
+            return
+        }
         loadBrightness()
         sh.run("kscreen-doctor -j", o => { try { outputs = JSON.parse(o).outputs.filter(x => x.connected && x.enabled).sort((a, b) => a.priority - b.priority) } catch (e) {} })
         sh.readConfig("kwinrc", "NightColor", "Active", "false", v => nightLight = v === "true")
     }
     Component.onCompleted: load()
+    Connections { target: desk; function onKindChanged() { p.load() } }
     // brightness can change behind our back (keyboard keys, the panel applet): re-read it
     // whenever the page or the window comes back into view
-    onVisibleChanged: if (visible) loadBrightness()
+    onVisibleChanged: if (visible && desk.isKde) loadBrightness()
     Connections {
         target: Qt.application
-        function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) p.loadBrightness() }
+        function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive && desk.isKde) p.loadBrightness() }
     }
 
     function sizes(o) {
@@ -43,8 +53,33 @@ Page {
             .sort((a, b) => b.refreshRate - a.refreshRate)
     }
     function currentMode(o) { return o.modes.find(m => m.id === o.currentModeId) }
+    // Hyprland: a kscreen-doctor style change ("scale.1.5", "mode.<id>", "rotation.left",
+    // "vrrpolicy.always") → the full monitor rule hypr.py applies
+    readonly property var transforms: ({ normal: 0, left: 1, inverted: 2, right: 3 })
+    readonly property var vrrs: ({ never: 0, always: 1, automatic: 2 })
+    function hyprRule(o, arg) {
+        const r = { mode: o.currentModeId, pos: o.pos.x + "x" + o.pos.y, scale: o.scale, transform: o.transform, vrr: o.vrrPolicy }
+        const i = arg ? arg.indexOf(".") : -1
+        const k = i > 0 ? arg.slice(0, i) : "", v = i > 0 ? arg.slice(i + 1) : ""
+        if (k === "mode") r.mode = v
+        else if (k === "scale") r.scale = +v
+        else if (k === "rotation") r.transform = transforms[v] !== undefined ? transforms[v] : 0
+        else if (k === "vrrpolicy") r.vrr = vrrs[v] !== undefined ? vrrs[v] : 0
+        return desk.hyprHelper + " monitor " + [o.name, r.mode, r.pos, r.scale, r.transform, r.vrr].map(x => sh.q(String(x))).join(" ")
+    }
     function applyDisplay(o, arg, revertArg) {
         error = ""
+        if (desk.isHyprland) {
+            const cmd = hyprRule(o, arg)
+            // without a "keep?" question (VRR) it's saved right away; otherwise only once kept
+            sh.run(cmd + (revertArg ? "" : " save"), (out, code, err) => {
+                load()
+                if (code !== 0) { error = (err || out).trim() || "hyprctl failed (exit code " + code + ")"; return }
+                if (revertArg) { pendingRevert = hyprRule(o, null); pendingKeep = cmd + " save"; keepDialog.open() }
+                else desk.refreshHypr()
+            })
+            return
+        }
         sh.run("kscreen-doctor output." + o.name + "." + arg, (out, code, err) => {
             load()
             if (code !== 0) { error = (err || out).trim() || "kscreen-doctor failed (exit code " + code + ")"; return }
@@ -54,6 +89,14 @@ Page {
     }
     function setNightLight(on) {
         nightLight = on
+        if (desk.isHyprland) {
+            const t = desk.hypr.nightlight && desk.hypr.nightlight.temp ? desk.hypr.nightlight.temp : 4500
+            sh.run(desk.hyprHelper + " nightlight " + (on ? "on " : "off ") + t, (o, code, err) => {
+                if (code !== 0) error = "Couldn't change night light: " + ((err || o).trim() || "exit code " + code)
+                desk.refreshHypr(() => nightLight = !!(desk.hypr.nightlight && desk.hypr.nightlight.on))
+            })
+            return
+        }
         // one shell, in order: KWin must re-read the config only after it has been written
         sh.run("kwriteconfig6 --notify --file kwinrc --group NightColor --key Active --type bool " + (on ? "true" : "false")
                + " && qdbus6 org.kde.KWin /KWin reconfigure", (o, code, err) => {
@@ -75,6 +118,7 @@ Page {
         severity: "error"; title: "Couldn't apply display settings"; message: p.error
         FButton { text: "Dismiss"; onClicked: p.error = "" }
     }
+    HyprConfigBar {}
 
     SectionLabel { text: "Brightness & color"; Layout.topMargin: 0 }
     Repeater {
@@ -92,10 +136,19 @@ Page {
         }
     }
     SettingCard {
+        id: nlCard
         icon: "redshift-status-on-symbolic"
         title: "Night light"
-        description: "Use warmer colors to help block blue light"
+        requires: "kde,hyprland"            // KWin's night light, or hyprsunset
+        readonly property bool missing: !!(desk.isHyprland && desk.hypr.hyprsunset && !desk.hypr.hyprsunset.installed)
+        description: missing ? "Needs hyprsunset, Hyprland's blue-light filter" : "Use warmer colors to help block blue light"
+        FButton {
+            visible: nlCard.missing
+            text: "Install hyprsunset"
+            onClicked: installer.install({ name: "hyprsunset", pkgs: "hyprsunset", fp: "" }, ok => desk.refreshHypr())
+        }
         Toggle {
+            visible: !nlCard.missing
             accessibleName: "Night light"
             checked: p.nightLight
             onToggled: c => p.setNightLight(c)
@@ -169,8 +222,8 @@ Page {
     }
 
     SectionLabel { text: "Related settings" }
-    SettingCard { icon: "monitor-symbolic"; title: "Advanced display"; description: "Arrange monitors, HDR, color profile, overscan"; external: true; clickable: true; onClicked: sh.kcm("kcm_kscreen") }
-    SettingCard { icon: "redshift-status-on-symbolic"; title: "Night light schedule"; description: "Color temperature, sunset to sunrise"; external: true; clickable: true; onClicked: sh.kcm("kcm_nightlight") }
+    SettingCard { requires: "kde"; icon: "monitor-symbolic"; title: "Advanced display"; description: "Arrange monitors, HDR, color profile, overscan"; external: true; clickable: true; onClicked: sh.kcm("kcm_kscreen") }
+    SettingCard { requires: "kde"; icon: "redshift-status-on-symbolic"; title: "Night light schedule"; description: "Color temperature, sunset to sunrise"; external: true; clickable: true; onClicked: sh.kcm("kcm_nightlight") }
 
     // Win11-style "Keep these display settings?" dialog
     Popup {
@@ -197,8 +250,8 @@ Page {
                 Layout.fillWidth: true; implicitHeight: 80; color: theme.window; radius: 8
                 RowLayout {
                     anchors.fill: parent; anchors.margins: 24; spacing: 8
-                    FButton { text: "Keep changes"; accent: true; Layout.fillWidth: true; onClicked: { p.pendingRevert = null; keepDialog.close() } }
-                    FButton { id: revertBtn; text: "Revert"; Layout.fillWidth: true; onClicked: { if (p.pendingRevert) sh.run(p.pendingRevert, () => p.load()); p.pendingRevert = null; keepDialog.close() } }
+                    FButton { text: "Keep changes"; accent: true; Layout.fillWidth: true; onClicked: { if (p.pendingKeep) sh.run(p.pendingKeep, () => desk.refreshHypr()); p.pendingKeep = null; p.pendingRevert = null; keepDialog.close() } }
+                    FButton { id: revertBtn; text: "Revert"; Layout.fillWidth: true; onClicked: { if (p.pendingRevert) sh.run(p.pendingRevert, () => p.load()); p.pendingKeep = null; p.pendingRevert = null; keepDialog.close() } }
                 }
             }
         }

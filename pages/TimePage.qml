@@ -60,7 +60,7 @@ Page {
     SettingCard { icon: "view-calendar-symbolic"; title: "Set the date and time manually"; external: true; clickable: true; onClicked: sh.kcm("kcm_clock") }
 
     SectionLabel { text: "Language & region" }
-    SettingCard { icon: "preferences-desktop-locale-symbolic"; title: "Region & formats"; description: "Language " + p.locale + " · numbers, currency, dates, measurement"; external: true; clickable: true; onClicked: sh.kcm("kcm_regionandlang") }
-    SettingCard { icon: "input-keyboard-symbolic"; title: "Typing & keyboard layouts"; description: "Layouts, switching shortcut, virtual keyboard"; external: true; clickable: true; onClicked: sh.kcm("kcm_keyboard") }
-    SettingCard { icon: "tools-check-spelling-symbolic"; title: "Spell checking"; external: true; clickable: true; onClicked: sh.kcm("kcm_spellchecking") }
+    SettingCard { requires: "kde"; icon: "preferences-desktop-locale-symbolic"; title: "Region & formats"; description: "Language " + p.locale + " · numbers, currency, dates, measurement"; external: true; clickable: true; onClicked: sh.kcm("kcm_regionandlang") }
+    SettingCard { requires: "kde"; icon: "input-keyboard-symbolic"; title: "Typing & keyboard layouts"; description: "Layouts, switching shortcut, virtual keyboard"; external: true; clickable: true; onClicked: sh.kcm("kcm_keyboard") }
+    SettingCard { requires: "kde"; icon: "tools-check-spelling-symbolic"; title: "Spell checking"; external: true; clickable: true; onClicked: sh.kcm("kcm_spellchecking") }
 }

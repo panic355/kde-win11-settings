@@ -12,7 +12,12 @@ Page {
     function load() {
         sh.run("hostnamectl hostname", o => { hostname = o.trim(); nameField.text = hostname })
         sh.run("echo \"Processor|$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ //') ($(nproc) threads)\"; echo \"Installed RAM|$(awk '/^MemTotal:/{print $2}' /proc/meminfo)\"; echo \"Graphics|$(lspci 2>/dev/null | grep -E 'VGA|3D' | sed 's/.*: //' | head -2 | paste -sd ';' | sed 's/;/; /g')\"; echo \"Device ID|$(systemd-id128 machine-id --app-specific=3a1f6c9e2d7b4b0e8c5f1a2b3c4d5e6f 2>/dev/null | cut -c1-16)\"; echo \"System type|$(uname -m)\"", o => specs = parse(o).map(r => r[0] === "Installed RAM" ? [r[0], ram(+r[1])] : r))
-        sh.run(". /etc/os-release; echo \"Edition|$PRETTY_NAME\"; echo \"KDE Plasma|$(plasmashell --version 2>/dev/null | cut -d' ' -f2)\"; echo \"KDE Frameworks|$(pacman -Q kcoreaddons 2>/dev/null | cut -d' ' -f2 | cut -d- -f1)\"; echo \"Qt|$(qmake6 -query QT_VERSION 2>/dev/null || qtpaths6 --qt-version 2>/dev/null)\"; echo \"Kernel|$(uname -r)\"; echo \"Graphics platform|${XDG_SESSION_TYPE^}\"", o => sw = parse(o))
+        sh.run(". /etc/os-release; echo \"Edition|$PRETTY_NAME\"; v=$(plasmashell --version 2>/dev/null | cut -d' ' -f2); [ -n \"$v\" ] && echo \"KDE Plasma|$v\"; echo \"KDE Frameworks|$(pacman -Q kcoreaddons 2>/dev/null | cut -d' ' -f2 | cut -d- -f1)\"; echo \"Qt|$(qmake6 -query QT_VERSION 2>/dev/null || qtpaths6 --qt-version 2>/dev/null)\"; echo \"Kernel|$(uname -r)\"; echo \"Graphics platform|${XDG_SESSION_TYPE^}\"", o => {
+            const rows = parse(o)
+            // the desktop's own version, from the detection (Hyprland: hyprctl version)
+            if (desk.isHyprland) rows.splice(1, 0, ["Hyprland", desk.version.replace(/^v/, "")])
+            sw = rows
+        })
     }
     // MemTotal (kB) is what's usable; round up to the module size it was sold as, Win11-style
     function ram(kb) {
@@ -24,6 +29,7 @@ Page {
     }
     function parse(o) { return o.trim().split("\n").map(l => { const i = l.indexOf("|"); return [l.slice(0, i), l.slice(i + 1)] }) }
     Component.onCompleted: load()
+    Connections { target: desk; function onKindChanged() { p.load() } }
 
     TextEdit { id: clipboard; visible: false }
     function copy(rows) { clipboard.text = rows.map(r => r[0] + "\t" + r[1]).join("\n"); clipboard.selectAll(); clipboard.copy() }

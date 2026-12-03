@@ -73,16 +73,16 @@ Page {
         }
     }
     SectionLabel { text: "Storage management" }
-    SettingCard {
+    SettingCard { requires: "kde";
         icon: "partitionmanager"; iconMask: false; title: "Disk & partitions"
         description: p.hasPartitionManager ? "Manage drives with KDE Partition Manager"
                                            : "KDE Partition Manager isn't installed · Get it from Discover"
         external: true; clickable: true
         onClicked: sh.launchFirst(["partitionmanager", "plasma-discover --search partitionmanager"])
     }
-    SettingCard { icon: "drive-removable-media-symbolic"; title: "Removable storage"; description: "Automount and device actions"; external: true; clickable: true; onClicked: sh.kcm("kcm_device_automounter") }
+    SettingCard { requires: "kde"; icon: "drive-removable-media-symbolic"; title: "Removable storage"; description: "Automount and device actions"; external: true; clickable: true; onClicked: sh.kcm("kcm_device_automounter") }
 
     SectionLabel { text: "Related settings" }
-    SettingCard { icon: "drive-harddisk-symbolic"; title: "Disk health"; description: "S.M.A.R.T. status of your drives"; external: true; clickable: true; onClicked: sh.kcm("kcm_disks") }
-    SettingCard { icon: "folder-symbolic"; title: "File search"; description: "Indexing of files and folders"; external: true; clickable: true; onClicked: sh.kcm("kcm_baloofile") }
+    SettingCard { requires: "kde"; icon: "drive-harddisk-symbolic"; title: "Disk health"; description: "S.M.A.R.T. status of your drives"; external: true; clickable: true; onClicked: sh.kcm("kcm_disks") }
+    SettingCard { requires: "kde"; icon: "folder-symbolic"; title: "File search"; description: "Indexing of files and folders"; external: true; clickable: true; onClicked: sh.kcm("kcm_baloofile") }
 }

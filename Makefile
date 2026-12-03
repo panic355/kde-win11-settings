@@ -10,7 +10,7 @@ APP     := org.qt-project.kde-win11-settings
 
 install:
 	install -d $(DESTDIR)$(APPDIR) $(DESTDIR)$(PREFIX)/bin
-	cp -r --no-preserve=ownership main.qml Theme.qml Shell.qml components pages icons bridge helpers $(DESTDIR)$(APPDIR)/
+	cp -r --no-preserve=ownership main.qml Theme.qml Shell.qml Desktop.qml components pages icons bridge helpers $(DESTDIR)$(APPDIR)/
 	install -m 755 kde-win11-settings $(DESTDIR)$(APPDIR)/kde-win11-settings
 	find $(DESTDIR)$(APPDIR) -name __pycache__ -prune -exec rm -rf {} +
 	rm -f $(DESTDIR)$(APPDIR)/bridge/kde-win11-settings-controller.service $(DESTDIR)$(APPDIR)/icons/make_icon.py

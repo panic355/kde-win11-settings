@@ -8,6 +8,10 @@ Flickable {
     id: page
     default property alias content: col.data
     property alias spacing: col.spacing
+    // a page that only works on one desktop ("kde" / "hyprland"): elsewhere it says so at the
+    // top and everything on it is shown dimmed and can't be changed
+    property string requires: ""
+    readonly property bool requiresMet: typeof desk === "undefined" || desk.supports(requires)
     contentHeight: col.implicitHeight + 40
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -131,5 +135,12 @@ Flickable {
         x: Math.max(4, (page.width - 40 - width) / 2)
         width: Math.min(page.width - 40, 1000)
         spacing: 4
+        enabled: page.requiresMet
+        InfoBar {
+            visible: !page.requiresMet
+            Layout.bottomMargin: 8
+            title: "These are " + (typeof desk === "undefined" ? "" : desk.label(page.requires)) + " settings"
+            message: "You're using " + (typeof desk === "undefined" ? "" : desk.name) + ", so they're shown for reference but can't be changed here."
+        }
     }
 }

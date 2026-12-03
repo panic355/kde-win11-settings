@@ -105,6 +105,6 @@ Page {
 
     SectionLabel { text: "Related settings" }
     SettingCard { icon: "audio-card-symbolic"; title: "All sound devices"; description: "Profiles, ports, per-app volume"; external: true; clickable: true; onClicked: sh.kcm("kcm_pulseaudio") }
-    SettingCard { icon: "audio-speakers-symbolic"; title: "System sounds"; description: "Sound theme and event sounds"; external: true; clickable: true; onClicked: sh.kcm("kcm_soundtheme") }
+    SettingCard { requires: "kde"; icon: "audio-speakers-symbolic"; title: "System sounds"; description: "Sound theme and event sounds"; external: true; clickable: true; onClicked: sh.kcm("kcm_soundtheme") }
     SettingCard { icon: "audio-card-symbolic"; title: "Audio information"; description: "PipeWire and sound card details"; external: true; clickable: true; onClicked: sh.launchFirst(["kinfocenter kcm_audio_information", "systemsettings kcm_audio_information"]) }
 }

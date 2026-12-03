@@ -37,9 +37,9 @@ Page {
     }
     SettingCard { icon: "user-identity-symbolic"; title: "Your info"; description: "Name, picture, email, password"; external: true; clickable: true; onClicked: sh.kcm("kcm_users") }
     SettingCard { icon: "system-users-symbolic"; title: "Other users"; description: "Add, remove, change account type"; external: true; clickable: true; onClicked: sh.kcm("kcm_users") }
-    SettingCard { icon: "online-symbolic"; title: "Online accounts"; description: "Nextcloud, Google, Microsoft accounts for calendar and files"; external: true; clickable: true; onClicked: sh.kcm("kcm_kaccounts") }
+    SettingCard { requires: "kde"; icon: "online-symbolic"; title: "Online accounts"; description: "Nextcloud, Google, Microsoft accounts for calendar and files"; external: true; clickable: true; onClicked: sh.kcm("kcm_kaccounts") }
     SettingCard { icon: "lock-symbolic"; title: "Wallet"; description: "Saved passwords for Wi‑Fi and apps (KWallet)"; external: true; clickable: true; onClicked: sh.launchFirst(["kwalletmanager5", "kwalletmanager"]) }
-    SettingCard {
+    SettingCard { requires: "kde";
         id: signIn
         icon: "system-log-out-symbolic"; title: "Sign-in options"
         readonly property bool installed: p.loginKcm !== ""

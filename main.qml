@@ -38,6 +38,8 @@ ApplicationWindow {
 
     Theme { id: theme }
     Shell { id: sh }
+    // KDE Plasma or Hyprland: settings that only work on one of them say so (--desktop=… to test)
+    Desktop { id: desk; Component.onCompleted: detect(app.arg("desktop")) }
     Installer { id: installer }
 
     // ---- routing -------------------------------------------------------

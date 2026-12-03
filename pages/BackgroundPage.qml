@@ -23,7 +23,9 @@ Page {
     property bool recentLoaded: false
     property string kind: ""         // shown section: image | video | wpe  ("" = follow current wallpaper)
 
-    readonly property var modes: [["Fill", "2"], ["Fit", "1"], ["Stretch", "0"], ["Center", "6"], ["Tile", "3"]]
+    // hyprpaper (Hyprland) has no "Center"
+    readonly property var modes: desk.isHyprland ? [["Fill", "2"], ["Fit", "1"], ["Stretch", "0"], ["Tile", "3"]]
+                                                 : [["Fill", "2"], ["Fit", "1"], ["Stretch", "0"], ["Center", "6"], ["Tile", "3"]]
     readonly property var targets: target >= 0 && target < screens.length ? [screens[target]] : screens
     function same(f) { return targets.length && targets.every(s => f(s) === f(targets[0])) ? f(targets[0]) : "" }
     readonly property string currentPlugin: same(s => s.plugin)
@@ -52,7 +54,25 @@ Page {
         sh.run("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript " + sh.q(script), cb)
     }
 
+    // Hyprland: hyprpaper's fit modes for the page's Fill / Fit / Stretch / Center / Tile
+    readonly property var hyprFits: ({ "2": "cover", "1": "contain", "0": "fill", "6": "contain", "3": "tile" })
+    readonly property var fillOfFit: ({ cover: "2", contain: "1", fill: "0", tile: "3" })
+    function loadHypr() {
+        sh.run(desk.hyprHelper + " wallpapers", o => {
+            let l = []
+            try { l = JSON.parse(o) } catch (e) {}
+            screens = l.map((m, i) => ({ id: i, screen: i, x: m.x, y: m.y, w: m.w, h: m.h, plugin: imagePlugin,
+                                         image: m.source || m.path, fill: fillOfFit[m.fit] || "2", video: "", wpe: "",
+                                         preview: m.path, name: m.name, vfill: 2, vmuted: true, vvol: 50, vspeed: 1, vpause: 1, wdm: 0 }))
+                .sort((a, b) => a.x - b.x || a.y - b.y)
+            if (target >= screens.length) target = -1
+            seedCurrent()
+        })
+        desk.refreshHypr()
+    }
     function load() {
+        if (desk.kind === "") return        // not detected yet: onKindChanged loads
+        if (desk.isHyprland) { loadHypr(); loadWalls(); return }
         const script = "var ds = desktopsForActivity(currentActivity());"
             + "function rd(d, plug, key) { d.currentConfigGroup = ['Wallpaper', plug, 'General']; return d.readConfig(key) || '' }"
             + "for (var i = 0; i < ds.length; i++) { var d = ds[i]; if (d.screen < 0) continue; var g = screenGeometry(d.screen);"
@@ -89,11 +109,16 @@ Page {
             if (target >= screens.length) target = -1
             seedCurrent()
         })
+        loadWalls()
+        sh.run("[ -d \"$HOME/.local/share/plasma/wallpapers/" + videoPlugin + "\" ] || [ -d \"/usr/share/plasma/wallpapers/" + videoPlugin + "\" ]", (o, code) => videoPluginInstalled = code === 0)
+    }
+    // Plasma's wallpaper packages (also usable on Hyprland: hyprpaper gets the package's image)
+    function loadWalls() {
         sh.run("for d in /usr/share/wallpapers/*/ $HOME/.local/share/wallpapers/*/; do [ -d \"$d/contents\" ] || continue; t=\"$d/contents/screenshot.png\"; [ -f \"$t\" ] || t=$(ls -S \"$d\"/contents/images/* 2>/dev/null | tail -1); echo \"${d%/}|$t\"; done", o => {
             walls = o.trim().split("\n").filter(l => l).map(l => { const f = l.split("|"); return { dir: f[0], thumb: f[1], name: f[0].split("/").pop() } })
         })
-        sh.run("[ -d \"$HOME/.local/share/plasma/wallpapers/" + videoPlugin + "\" ] || [ -d \"/usr/share/plasma/wallpapers/" + videoPlugin + "\" ]", (o, code) => videoPluginInstalled = code === 0)
     }
+    Connections { target: desk; function onKindChanged() { p.load() } }
     property bool videoPluginInstalled: true
 
     property bool recentVideosLoaded: false
@@ -150,6 +175,14 @@ Page {
     function listFor(screenIdx) { return screenIdx === undefined || screenIdx === null ? targets : screenIdx < 0 ? screens : [screens[screenIdx]] }
 
     // Switch the given monitors to `plugin` and write its settings.
+    // Hyprland: hyprpaper on the given monitors (all of them → one rule for every monitor)
+    property string hyprError: ""
+    function hyprSet(list, path, fill) {
+        const mons = list.length === screens.length ? "*" : list.map(s => s.name).join(",")
+        hyprError = ""
+        sh.run(desk.hyprHelper + " wallpaper " + sh.q(mons) + " " + sh.q(path) + " " + (hyprFits[String(fill)] || "cover") + " save",
+               (o, code, err) => { if (code !== 0) hyprError = (err || o).trim() || "hyprpaper failed (exit code " + code + ")"; load() })
+    }
     function setWallpaper(list, plugin, values) {
         const ids = list.map(s => s.id)
         let js = "var ids = " + JSON.stringify(ids) + "; var v = " + JSON.stringify(values) + ";"
@@ -161,11 +194,17 @@ Page {
     }
     // Change settings of the targeted monitors that already use `plugin`.
     function setOption(plugin, key, value) {
+        if (desk.isHyprland) {
+            // the fit: set each targeted monitor's picture again with the new fit
+            if (key === "FillMode") targets.filter(s => s.image).forEach(s => hyprSet([s], s.image, value))
+            return
+        }
         setWallpaper(targets.filter(s => s.plugin === plugin), null, { [key]: value })
     }
 
     function applyImage(path, isFile, screenIdx) {
         if (isFile) remember(path)
+        if (desk.isHyprland) { hyprSet(listFor(screenIdx), path, currentFill || "2"); return }
         setWallpaper(listFor(screenIdx), imagePlugin, { Image: sh.url(path) })
     }
     function applyVideo(path, screenIdx) {
@@ -258,6 +297,25 @@ Page {
     }
     function wpeIsCurrent(w) {
         return (currentWpe && currentWpe.includes("/" + w.id + "/")) || (currentVideo && w.type === "video" && currentVideo === w.dir + "/" + w.file)
+    }
+
+    // ---- Hyprland: hyprpaper status ----
+    HyprConfigBar {}
+    InfoBar {
+        visible: p.hyprError !== ""
+        severity: "error"; title: "Couldn't set the background"; message: p.hyprError
+        FButton { text: "Dismiss"; onClicked: p.hyprError = "" }
+    }
+    SettingCard {
+        visible: desk.isHyprland && !!desk.hypr.hyprpaper && !desk.hypr.hyprpaper.installed
+        icon: "data-warning"; title: "hyprpaper isn't installed"
+        description: "Hyprland shows backgrounds with hyprpaper. Pictures can be set once it's installed."
+        FButton { text: "Install hyprpaper"; accent: true; onClicked: installer.install({ name: "hyprpaper", pkgs: "hyprpaper", fp: "" }, ok => p.load()) }
+    }
+    InfoBar {
+        visible: desk.isHyprland && desk.hypr.otherWallpapers === true
+        title: "hyprpaper.conf also sets backgrounds"
+        message: "Your hyprpaper.conf has its own wallpaper entries besides the ones set here, and they may win when hyprpaper starts."
     }
 
     // ---- monitor picker (Win11 display-arrangement style) ----
@@ -498,13 +556,19 @@ Page {
                 onActivated: i => p.setOption(p.imagePlugin, "FillMode", +p.modes[i][1])
             }
         }
-        SettingCard { icon: "media-playlist-shuffle-symbolic"; title: "Slideshow, colors & plugins"; description: "Picture of the day, slideshow, solid color"; external: true; clickable: true; onClicked: p.plasma(p.targets.length ? "var d = desktopById(" + p.targets[0].id + "); if (d) d.showConfigurationInterface()" : "desktops()[0].showConfigurationInterface()", null) }
+        SettingCard { requires: "kde"; icon: "media-playlist-shuffle-symbolic"; title: "Slideshow, colors & plugins"; description: "Picture of the day, slideshow, solid color"; external: true; clickable: true; onClicked: p.plasma(p.targets.length ? "var d = desktopById(" + p.targets[0].id + "); if (d) d.showConfigurationInterface()" : "desktops()[0].showConfigurationInterface()", null) }
     }
 
     // ================= Video =================
     ColumnLayout {
         visible: p.shownKind === "video"
         Layout.fillWidth: true; spacing: 4
+        enabled: desk.supports("kde")       // a Plasma wallpaper plugin
+        InfoBar {
+            visible: !desk.supports("kde")
+            title: "Video backgrounds need KDE Plasma"
+            message: "They play through a Plasma wallpaper plugin. On Hyprland, set a picture instead."
+        }
         SettingCard {
             visible: !p.videoPluginInstalled
             icon: "data-warning"; title: "The video wallpaper plugin isn't installed"
@@ -595,6 +659,12 @@ Page {
     ColumnLayout {
         visible: p.shownKind === "wpe"
         Layout.fillWidth: true; spacing: 4
+        enabled: desk.supports("kde")       // a Plasma wallpaper plugin
+        InfoBar {
+            visible: !desk.supports("kde")
+            title: "Wallpaper Engine backgrounds need KDE Plasma"
+            message: "They play through a Plasma wallpaper plugin. On Hyprland, set a picture instead."
+        }
 
         ExpanderCard {
             icon: "steam"; title: "Wallpaper Engine"

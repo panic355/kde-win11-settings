@@ -19,8 +19,8 @@ Page {
     SettingCard { icon: "view-list-icons-symbolic"; title: "Installed apps"; description: "Search and launch your apps"; clickable: true; onClicked: app.go("installed") }
     SettingCard { icon: "applications-all-symbolic"; title: "Default apps"; description: "Defaults for web browser, email, file manager, terminal"; external: true; clickable: true; onClicked: sh.kcm("kcm_componentchooser") }
     SettingCard { icon: "document-open-symbolic"; title: "File associations"; description: "Which app opens each file type"; external: true; clickable: true; onClicked: sh.kcm("kcm_filetypes") }
-    SettingCard { icon: "system-run-symbolic"; title: "Startup"; description: "Apps that start automatically when you sign in"; external: true; clickable: true; onClicked: sh.kcm("kcm_autostart") }
-    SettingCard {
+    SettingCard { requires: "kde"; icon: "system-run-symbolic"; title: "Startup"; description: "Apps that start automatically when you sign in"; external: true; clickable: true; onClicked: sh.kcm("kcm_autostart") }
+    SettingCard { requires: "kde";
         id: fpCard
         icon: "folder-flatpak-symbolic"; title: "Flatpak permissions"
         readonly property bool installed: p.flatpakKcm !== ""

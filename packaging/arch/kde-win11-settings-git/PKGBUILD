@@ -5,7 +5,7 @@ pkgname=kde-win11-settings-git
 _name=kde-win11-settings
 pkgver=r0
 pkgrel=1
-pkgdesc="Windows 11-style settings app for KDE Plasma 6"
+pkgdesc="Windows 11-style settings app for KDE Plasma 6 and Hyprland"
 arch=('any')
 url="https://github.com/panic355/kde-win11-settings"
 license=('GPL-2.0-or-later')
@@ -40,6 +40,9 @@ optdepends=(
   'ffmpeg: thumbnails for video backgrounds'
   'vulkan-tools: GPU and driver info on the Gaming page (vulkaninfo)'
   'pciutils: graphics card on the About page (lspci)'
+  'hyprpaper: backgrounds on Hyprland'
+  'hyprsunset: night light on Hyprland'
+  'plasma-integration: KDE icons, colors and fonts when running outside Plasma (Hyprland)'
 )
 provides=("$_name")
 conflicts=("$_name")

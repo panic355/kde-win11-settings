@@ -51,7 +51,7 @@ case "$DEST" in
     "$HOME"/.local/share/kde-win11-settings)
         for d in components pages bridge helpers icons; do rm -rf -- "${DEST:?}/$d"; done ;;
 esac
-cp -r "$SRC"/main.qml "$SRC"/Theme.qml "$SRC"/Shell.qml "$SRC"/components "$SRC"/pages "$SRC"/icons "$SRC"/bridge "$SRC"/helpers "$SRC"/kde-win11-settings "$DEST"/
+cp -r "$SRC"/main.qml "$SRC"/Theme.qml "$SRC"/Shell.qml "$SRC"/Desktop.qml "$SRC"/components "$SRC"/pages "$SRC"/icons "$SRC"/bridge "$SRC"/helpers "$SRC"/kde-win11-settings "$DEST"/
 ln -sf "$DEST/kde-win11-settings" "$HOME/.local/bin/kde-win11-settings"
 
 # ---- icon ------------------------------------------------------------------------

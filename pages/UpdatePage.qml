@@ -278,5 +278,5 @@ Page {
                      + ", so you can see the progress and answer prompts. Flatpak apps update in the background. The terminal is your default terminal app."
         FButton { text: "Change terminal"; onClicked: sh.kcm("kcm_componentchooser") }
     }
-    SettingCard { icon: "configure-symbolic"; title: "Update notifications"; description: "How often Plasma checks and notifies you"; external: true; clickable: true; onClicked: sh.kcm("kcm_updates") }
+    SettingCard { requires: "kde"; icon: "configure-symbolic"; title: "Update notifications"; description: "How often Plasma checks and notifies you"; external: true; clickable: true; onClicked: sh.kcm("kcm_updates") }
 }

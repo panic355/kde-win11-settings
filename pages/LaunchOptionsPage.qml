@@ -81,10 +81,10 @@ Page {
         property string key
         property string tool: ""          // required tool; empty = always available
         property string about: ""
-        readonly property bool available: tool === "" || !!p.have[tool]
-        opacity: available ? 1 : 0.55
-        description: available ? about : "Not installed, so it's left out of the command" + (about ? " · " + about : "")
-        Toggle { accessibleName: oc.title; enabled: oc.available; checked: !!p.o[oc.key] && oc.available; onToggled: c => p.set(oc.key, c) }
+        readonly property bool toolInstalled: tool === "" || !!p.have[tool]
+        opacity: toolInstalled ? 1 : 0.55
+        description: toolInstalled ? about : "Not installed, so it's left out of the command" + (about ? " · " + about : "")
+        Toggle { accessibleName: oc.title; enabled: oc.toolInstalled; checked: !!p.o[oc.key] && oc.toolInstalled; onToggled: c => p.set(oc.key, c) }
     }
 
     // result

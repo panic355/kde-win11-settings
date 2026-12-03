@@ -11,6 +11,11 @@ Rectangle {
     property string title
     property string description
     property bool expanded: false
+    // see SettingCard.requires: on another desktop it stays shut, dimmed, with a note
+    property string requires: ""
+    readonly property bool available: typeof desk === "undefined" || desk.supports(requires)
+    opacity: available && enabled ? 1 : 0.5
+    onAvailableChanged: if (!available) expanded = false
     default property alias body: bodyCol.data
     property alias header: headerTrail.data
 
@@ -22,7 +27,7 @@ Rectangle {
     clip: true
     Behavior on implicitHeight { NumberAnimation { id: heightAnim; duration: 160; easing.type: Easing.OutCubic } }
 
-    function toggle() { expanded = !expanded }
+    function toggle() { if (available) expanded = !expanded }
 
     Rectangle {
         id: headerArea
@@ -44,7 +49,7 @@ Rectangle {
         Accessible.description: exp.description
         Accessible.onPressAction: exp.toggle()
         FocusRing { visible: headerArea.activeFocus; anchors.margins: 2 }
-        MouseArea { id: hma; anchors.fill: parent; hoverEnabled: true; onClicked: exp.toggle(); cursorShape: Qt.PointingHandCursor }
+        MouseArea { id: hma; anchors.fill: parent; hoverEnabled: exp.available; onClicked: exp.toggle(); cursorShape: exp.available ? Qt.PointingHandCursor : Qt.ArrowCursor }
         RowLayout {
             id: hRow
             anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 18; rightMargin: 18 }
@@ -70,9 +75,9 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 1
                 Txt { text: exp.title; Layout.fillWidth: true }
-                Txt { text: exp.description; visible: text !== ""; secondary: true; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: exp.descriptionLines; elide: Text.ElideRight }
+                Txt { text: exp.available ? exp.description : "Only on " + desk.label(exp.requires) + " · you're using " + desk.name; visible: text !== ""; secondary: true; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: exp.descriptionLines; elide: Text.ElideRight }
             }
-            RowLayout { id: headerTrail; spacing: 12 }
+            RowLayout { id: headerTrail; spacing: 12; enabled: exp.available }
             K.Icon {
                 source: "go-down-symbolic"; implicitWidth: 14; implicitHeight: 14; isMask: true; color: theme.textSecondary
                 rotation: exp.expanded ? 180 : 0

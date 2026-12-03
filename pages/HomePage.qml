@@ -103,8 +103,10 @@ Page {
         clickable: true; onClicked: app.go("colors")
     }
 
-    SectionLabel { text: "Personalize your device" }
+    SectionLabel { text: "Personalize your device"; visible: desk.supports("kde") }
+    // Plasma color schemes: only on KDE
     Rectangle {
+        visible: desk.supports("kde")
         Layout.fillWidth: true
         implicitHeight: themeRow.implicitHeight + 40
         radius: theme.radius; color: theme.card; border.color: theme.cardBorder

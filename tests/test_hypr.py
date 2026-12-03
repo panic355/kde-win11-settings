@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""helpers/hypr.py without a running Hyprland: generated config (Lua and .conf), the hyprpaper.conf
+block (only ours changes), the include line (added once), and Plasma wallpaper packages."""
+import importlib.util, os, sys, tempfile
+sys.dont_write_bytecode = True
+here = os.path.dirname(os.path.abspath(__file__))
+fails = 0
+def check(name, cond):
+    global fails
+    print(("PASS " if cond else "FAIL ") + name); fails += 0 if cond else 1
+
+def load(conf_home):
+    os.environ["XDG_CONFIG_HOME"] = conf_home
+    spec = importlib.util.spec_from_file_location("hypr", os.path.join(here, "..", "helpers", "hypr.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+
+STATE = {"monitors": {"DP-1": {"mode": "2560x1440@165.00", "position": "0x0", "scale": 1.25, "transform": 1, "vrr": 2}},
+         "wallpapers": {"*": {"path": "/w/a.png", "fit": "cover", "source": "/w/a.png"}},
+         "nightlight": {"on": True, "temp": 4000}}
+
+with tempfile.TemporaryDirectory() as t:
+    os.makedirs(os.path.join(t, "hypr"))
+    open(os.path.join(t, "hypr", "hyprland.lua"), "w").write('hl.monitor({ output = "", mode = "preferred" })\n')
+    h = load(t)
+    check("Lua config detected", h.flavour() == "lua")
+    h.write_managed(STATE)
+    lua = open(os.path.join(t, "hypr", "kde-win11-settings.lua")).read()
+    check("Lua monitor rule", 'hl.monitor({ output = "DP-1", mode = "2560x1440@165.00", position = "0x0", scale = 1.25, transform = 1, vrr = 2 })' in lua)
+    check("Lua autostart of hyprpaper and hyprsunset", 'hl.on("hyprland.start"' in lua and "hyprsunset -t 4000" in lua and "|| hyprpaper" in lua)
+    h.include(); h.include()
+    main = open(os.path.join(t, "hypr", "hyprland.lua")).read()
+    check("include adds one require line, once", main.count('pcall(require, "kde-win11-settings")') == 1 and main.startswith("hl.monitor"))
+    check("state reports it included", h.state()["included"] is True)
+
+    paper = os.path.join(t, "hypr", "hyprpaper.conf")
+    open(paper, "w").write("splash = false\n")
+    h.write_paper(STATE)
+    first = open(paper).read()
+    check("hyprpaper block added, user lines kept", first.startswith("splash = false\n") and "path = /w/a.png" in first and "monitor = \n" in first)
+    st2 = dict(STATE, wallpapers={"DP-1": {"path": "/w/b.png", "fit": "tile", "source": "/w/b.png"}})
+    h.write_paper(st2)
+    second = open(paper).read()
+    check("block replaced in place, not added twice", second.count(h.BEGIN) == 1 and "/w/a.png" not in second and "fit_mode = tile" in second and second.startswith("splash = false\n"))
+    check("no other wallpapers outside our block", h.other_wallpapers() is False)
+    open(paper, "a").write("wallpaper {\n    monitor = HDMI-A-1\n    path = /x.png\n}\n")
+    check("other wallpapers outside our block noticed", h.other_wallpapers() is True)
+
+    pkg = os.path.join(t, "Next", "contents", "images")
+    os.makedirs(pkg)
+    open(os.path.join(pkg, "small.png"), "wb").write(b"x" * 10)
+    open(os.path.join(pkg, "big.png"), "wb").write(b"x" * 100)
+    check("wallpaper package → its largest image", h.image_of(os.path.join(t, "Next")).endswith("big.png"))
+
+with tempfile.TemporaryDirectory() as t:
+    os.makedirs(os.path.join(t, "hypr"))
+    open(os.path.join(t, "hypr", "hyprland.conf"), "w").write("monitor = ,preferred,auto,1\n")
+    h = load(t)
+    check("older .conf config detected", h.flavour() == "conf")
+    h.write_managed(STATE)
+    conf = open(os.path.join(t, "hypr", "kde-win11-settings.conf")).read()
+    check(".conf monitor line", "monitor = DP-1,2560x1440@165.00,0x0,1.25,transform,1,vrr,2" in conf)
+    check(".conf autostart", "exec-once = pgrep -x hyprsunset >/dev/null || hyprsunset -t 4000" in conf)
+    h.include()
+    check(".conf include is a source line", "source = " + os.path.join(t, "hypr", "kde-win11-settings.conf") in open(os.path.join(t, "hypr", "hyprland.conf")).read())
+print("Totals:", "%d failed" % fails); sys.exit(1 if fails else 0)

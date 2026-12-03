@@ -7,6 +7,14 @@ if [ -z "$QML" ]; then
     exit 1
 fi
 export QT_QUICK_CONTROLS_STYLE=Basic
+# Outside Plasma (Hyprland…) Qt doesn't pick up KDE's icon theme, colors and fonts by itself:
+# use KDE's platform theme when it's installed and nothing else was chosen.
+case ":${XDG_CURRENT_DESKTOP:-}:" in
+    *:KDE:*) ;;
+    *) if [ -z "${QT_QPA_PLATFORMTHEME:-}" ] && ls /usr/lib/qt6/plugins/platformthemes/KDEPlasmaPlatformTheme6.so >/dev/null 2>&1; then
+           export QT_QPA_PLATFORMTHEME=kde
+       fi ;;
+esac
 # The qml6 runner sets the Qt logo as the window icon and sends it to KWin, which then
 # shows it in the title bar. Don't send it, so KWin uses our .desktop file's icon instead.
 export QT_WAYLAND_DISABLED_INTERFACES="${QT_WAYLAND_DISABLED_INTERFACES:+$QT_WAYLAND_DISABLED_INTERFACES,}xdg_toplevel_icon_manager_v1"

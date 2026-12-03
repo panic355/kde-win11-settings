@@ -35,11 +35,13 @@ Page {
 
     SectionLabel { text: "Security"; Layout.topMargin: 0 }
     SettingCard {
+        requires: "kde"
         icon: "system-lock-screen-symbolic"; title: "Lock screen automatically"
         Toggle { accessibleName: "Lock screen automatically"; checked: p.autolock; onToggled: c => { p.autolock = c; p.lockerSet("Autolock", c ? "true" : "false", "bool") } }
     }
     SettingCard {
         visible: p.autolock
+        requires: "kde"
         icon: "chronometer-symbolic"; title: "Lock after"
         FCombo {
             model: p.mins.map(m => m + (m === 1 ? " minute" : " minutes"))
@@ -48,6 +50,7 @@ Page {
         }
     }
     SettingCard {
+        requires: "kde"
         icon: "system-suspend-symbolic"; title: "Lock when waking from sleep"
         Toggle { accessibleName: "Lock when waking from sleep"; checked: p.lockOnResume; onToggled: c => { p.lockOnResume = c; p.lockerSet("LockOnResume", c ? "true" : "false", "bool") } }
     }
@@ -72,6 +75,7 @@ Page {
 
     SectionLabel { text: "Activity history" }
     SettingCard {
+        requires: "kde"
         icon: "document-open-recent-symbolic"; title: "Remember recently used files and apps"
         description: "Used for Recent Documents in the launcher and file dialogs"
         Toggle {
@@ -81,6 +85,7 @@ Page {
         }
     }
     SettingCard {
+        requires: "kde"
         icon: "edit-clear-history-symbolic"; title: "Clear activity history"
         description: p.clearState === "ok" ? "Cleared ✓" : p.clearState === "error" ? "Couldn't clear the history (is the activity manager running?)" : "Removes the list of recent files and apps"
         FButton {
@@ -93,8 +98,8 @@ Page {
             }
         }
     }
-    SettingCard { icon: "edit-find-symbolic"; title: "File search"; description: "Indexing of files with Baloo"; external: true; clickable: true; onClicked: sh.kcm("kcm_baloofile") }
-    SettingCard { icon: "help-feedback-symbolic"; title: "Diagnostics & feedback"; description: "KDE user feedback telemetry"; external: true; clickable: true; onClicked: sh.kcm("kcm_feedback") }
+    SettingCard { requires: "kde"; icon: "edit-find-symbolic"; title: "File search"; description: "Indexing of files with Baloo"; external: true; clickable: true; onClicked: sh.kcm("kcm_baloofile") }
+    SettingCard { requires: "kde"; icon: "help-feedback-symbolic"; title: "Diagnostics & feedback"; description: "KDE user feedback telemetry"; external: true; clickable: true; onClicked: sh.kcm("kcm_feedback") }
 
     SectionLabel { text: "Related settings" }
     SettingCard { icon: "user-identity-symbolic"; title: "Accounts"; description: "Your info, sign-in options, wallet"; clickable: true; onClicked: app.go("accounts") }

@@ -47,9 +47,9 @@ Page {
     SettingCard { icon: "folder-pictures-symbolic"; title: "Background"; description: "Background image, slideshow"; clickable: true; onClicked: app.go("background") }
     SettingCard { icon: "lighttable-symbolic"; title: "Colors"; description: "Accent color, light/dark mode"; clickable: true; onClicked: app.go("colors") }
     SettingCard { icon: "preferences-desktop-theme-global-symbolic"; title: "Themes"; description: "Global theme, icons, cursor"; clickable: true; onClicked: app.go("themes") }
-    SettingCard { icon: "system-lock-screen-symbolic"; title: "Lock screen"; description: "Lock screen image, timeout"; external: true; clickable: true; onClicked: sh.kcm("kcm_screenlocker") }
-    SettingCard { icon: "font-symbolic"; title: "Fonts"; description: "Install, manage, font sizes"; external: true; clickable: true; onClicked: sh.kcm("kcm_fonts") }
-    SettingCard { icon: "start-here-kde-symbolic"; title: "Taskbar & panels"; description: "Enter edit mode to change panels and widgets"; external: true; clickable: true; onClicked: sh.run("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.editMode true", null) }
-    SettingCard { icon: "kstars_stars-symbolic"; title: "Desktop effects"; description: "Blur, wobbly windows, animations"; external: true; clickable: true; onClicked: sh.kcm("kcm_kwin_effects") }
-    SettingCard { icon: "window-symbolic"; title: "Window decorations"; description: "Title bar theme and buttons"; external: true; clickable: true; onClicked: sh.kcm("kcm_kwindecoration") }
+    SettingCard { requires: "kde"; icon: "system-lock-screen-symbolic"; title: "Lock screen"; description: "Lock screen image, timeout"; external: true; clickable: true; onClicked: sh.kcm("kcm_screenlocker") }
+    SettingCard { requires: "kde"; icon: "font-symbolic"; title: "Fonts"; description: "Install, manage, font sizes"; external: true; clickable: true; onClicked: sh.kcm("kcm_fonts") }
+    SettingCard { requires: "kde"; icon: "start-here-kde-symbolic"; title: "Taskbar & panels"; description: "Enter edit mode to change panels and widgets"; external: true; clickable: true; onClicked: sh.run("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.editMode true", null) }
+    SettingCard { requires: "kde"; icon: "kstars_stars-symbolic"; title: "Desktop effects"; description: "Blur, wobbly windows, animations"; external: true; clickable: true; onClicked: sh.kcm("kcm_kwin_effects") }
+    SettingCard { requires: "kde"; icon: "window-symbolic"; title: "Window decorations"; description: "Title bar theme and buttons"; external: true; clickable: true; onClicked: sh.kcm("kcm_kwindecoration") }
 }

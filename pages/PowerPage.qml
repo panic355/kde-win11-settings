@@ -43,7 +43,7 @@ Page {
         severity: "error"; title: "Couldn't change the power mode"; message: p.error
         FButton { text: "Dismiss"; onClicked: p.error = "" }
     }
-    SettingCard { icon: "system-suspend-symbolic"; title: "Screen, sleep & hibernate timeouts"; description: "Turn off screen, suspend session, lid & power button actions"; external: true; clickable: true; onClicked: sh.kcm("kcm_powerdevilprofilesconfig") }
+    SettingCard { requires: "kde"; icon: "system-suspend-symbolic"; title: "Screen, sleep & hibernate timeouts"; description: "Turn off screen, suspend session, lid & power button actions"; external: true; clickable: true; onClicked: sh.kcm("kcm_powerdevilprofilesconfig") }
 
     SectionLabel { text: "Batteries"; visible: p.batteries.length > 0 }
     Repeater {
@@ -62,5 +62,5 @@ Page {
 
     SectionLabel { text: "Related settings" }
     SettingCard { icon: "battery-full-symbolic"; title: "Energy usage"; description: "Battery history and power consumption"; external: true; clickable: true; onClicked: sh.launchFirst(["kinfocenter kcm_energyinfo", "systemsettings kcm_energyinfo"]) }
-    SettingCard { icon: "system-lock-screen-symbolic"; title: "Screen locking"; description: "Lock the screen after a period of inactivity"; external: true; clickable: true; onClicked: sh.kcm("kcm_screenlocker") }
+    SettingCard { requires: "kde"; icon: "system-lock-screen-symbolic"; title: "Screen locking"; description: "Lock the screen after a period of inactivity"; external: true; clickable: true; onClicked: sh.kcm("kcm_screenlocker") }
 }

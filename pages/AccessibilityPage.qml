@@ -5,6 +5,7 @@ import "../components"
 
 Page {
     id: p
+    requires: "kde"         // all of it is KDE Plasma configuration
     property real anim: 1
     property real lastAnim: 1        // speed to go back to when animations are turned on again
     property bool zoom: false
@@ -74,9 +75,9 @@ Page {
         icon: "input-mouse-symbolic"; title: "Shake cursor to find it"; description: "Make the pointer bigger when you shake the mouse"
         Toggle { accessibleName: "Shake cursor to find it"; checked: p.shake; onToggled: c => { p.shake = c; p.kwinPlugin("shakecursor", c) } }
     }
-    SettingCard { icon: "font-symbolic"; title: "Text size"; description: "Font sizes and scaling"; external: true; clickable: true; onClicked: sh.kcm("kcm_fonts") }
+    SettingCard { requires: "kde"; icon: "font-symbolic"; title: "Text size"; description: "Font sizes and scaling"; external: true; clickable: true; onClicked: sh.kcm("kcm_fonts") }
     // Plasma 6 moved colorblindness correction into the Accessibility module
-    SettingCard { icon: "applications-graphics-symbolic"; title: "Colorblindness correction"; description: "Protanopia, deuteranopia and tritanopia filters"; external: true; clickable: true; onClicked: sh.run("for f in /usr/lib/qt6/plugins/plasma/kcms/*/kcm_colorblindnesscorrection.so; do [ -f \"$f\" ] && exit 0; done; exit 1", (o, code) => sh.kcm(code === 0 ? "kcm_colorblindnesscorrection" : "kcm_access")) }
+    SettingCard { requires: "kde"; icon: "applications-graphics-symbolic"; title: "Colorblindness correction"; description: "Protanopia, deuteranopia and tritanopia filters"; external: true; clickable: true; onClicked: sh.run("for f in /usr/lib/qt6/plugins/plasma/kcms/*/kcm_colorblindnesscorrection.so; do [ -f \"$f\" ] && exit 0; done; exit 1", (o, code) => sh.kcm(code === 0 ? "kcm_colorblindnesscorrection" : "kcm_access")) }
 
     SectionLabel { text: "Interaction" }
     SettingCard {
@@ -87,5 +88,5 @@ Page {
             onToggled: c => { p.sticky = c; sh.run(p.writeCmd("kaccessrc", "Keyboard", "StickyKeys", c ? "true" : "false", "bool") + " && { setsid -f kaccess >/dev/null 2>&1; true; }", null) }
         }
     }
-    SettingCard { icon: "preferences-desktop-accessibility-symbolic"; title: "More accessibility options"; description: "Bell, modifier keys, keyboard filters, mouse navigation, screen reader"; external: true; clickable: true; onClicked: sh.kcm("kcm_access") }
+    SettingCard { requires: "kde"; icon: "preferences-desktop-accessibility-symbolic"; title: "More accessibility options"; description: "Bell, modifier keys, keyboard filters, mouse navigation, screen reader"; external: true; clickable: true; onClicked: sh.kcm("kcm_access") }
 }

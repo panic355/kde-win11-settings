@@ -6,6 +6,7 @@ import "../components"
 
 Page {
     id: p
+    requires: "kde"         // all of it is KDE Plasma configuration
     property var lafs: []        // { id, name, preview }
     property var icons: []       // { id, name }
     property var cursors: []     // { id, name }
@@ -127,7 +128,7 @@ Page {
             }
         }
     }
-    SettingCard { icon: "get-hot-new-stuff-symbolic"; title: "Get more themes"; description: "Browse the KDE Store"; external: true; clickable: true; onClicked: sh.launchFirst(["knewstuff-dialog6 lookandfeel.knsrc", "systemsettings kcm_lookandfeel"]) }
+    SettingCard { requires: "kde"; icon: "get-hot-new-stuff-symbolic"; title: "Get more themes"; description: "Browse the KDE Store"; external: true; clickable: true; onClicked: sh.launchFirst(["knewstuff-dialog6 lookandfeel.knsrc", "systemsettings kcm_lookandfeel"]) }
 
     SectionLabel { text: "Theme parts" }
     SettingCard {
@@ -146,11 +147,11 @@ Page {
             onActivated: i => { p.curCursor = p.cursors[i].id; sh.run("plasma-apply-cursortheme " + sh.q(p.cursors[i].id), null) }
         }
     }
-    SettingCard { icon: "plasma-symbolic"; title: "Plasma style"; description: "Panels and widgets appearance"; external: true; clickable: true; onClicked: sh.kcm("kcm_desktoptheme") }
-    SettingCard { icon: "window-symbolic"; title: "Application style"; description: "Widget style, GTK theme"; external: true; clickable: true; onClicked: sh.kcm("kcm_style") }
+    SettingCard { requires: "kde"; icon: "plasma-symbolic"; title: "Plasma style"; description: "Panels and widgets appearance"; external: true; clickable: true; onClicked: sh.kcm("kcm_desktoptheme") }
+    SettingCard { requires: "kde"; icon: "window-symbolic"; title: "Application style"; description: "Widget style, GTK theme"; external: true; clickable: true; onClicked: sh.kcm("kcm_style") }
 
     SectionLabel { text: "Related settings" }
     SettingCard { icon: "lighttable-symbolic"; title: "Colors"; description: "Light and dark mode, accent color"; clickable: true; onClicked: app.go("colors") }
     SettingCard { icon: "folder-pictures-symbolic"; title: "Background"; description: "Picture, video or Wallpaper Engine"; clickable: true; onClicked: app.go("background") }
-    SettingCard { icon: "font-symbolic"; title: "Fonts"; description: "Install, manage, font sizes"; external: true; clickable: true; onClicked: sh.kcm("kcm_fonts") }
+    SettingCard { requires: "kde"; icon: "font-symbolic"; title: "Fonts"; description: "Install, manage, font sizes"; external: true; clickable: true; onClicked: sh.kcm("kcm_fonts") }
 }

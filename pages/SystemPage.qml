@@ -26,11 +26,11 @@ Page {
 
     SettingCard { icon: "monitor-symbolic"; title: "Display"; description: "Monitors, brightness, night light, display profile"; clickable: true; onClicked: app.go("display") }
     SettingCard { icon: "audio-volume-high-symbolic"; title: "Sound"; description: "Volume levels, output, input, sound devices"; clickable: true; onClicked: app.go("sound") }
-    SettingCard { icon: "notifications-symbolic"; title: "Notifications"; description: "Alerts from apps and system, do not disturb"; external: true; clickable: true; onClicked: sh.kcm("kcm_notifications") }
+    SettingCard { requires: "kde"; icon: "notifications-symbolic"; title: "Notifications"; description: "Alerts from apps and system, do not disturb"; external: true; clickable: true; onClicked: sh.kcm("kcm_notifications") }
     SettingCard { icon: "battery-full-symbolic"; title: "Power & battery"; description: "Sleep, battery usage, energy saver"; clickable: true; onClicked: app.go("power") }
     SettingCard { icon: "drive-harddisk-symbolic"; title: "Storage"; description: "Storage space, drives"; clickable: true; onClicked: app.go("storage") }
-    SettingCard { icon: "window-duplicate-symbolic"; title: "Multitasking"; description: "Virtual desktops, window switching, screen edges"; external: true; clickable: true; onClicked: sh.kcm("kcm_kwin_virtualdesktops") }
-    SettingCard { icon: "edit-paste-symbolic"; title: "Clipboard"; description: "Clipboard history and actions"; external: true; clickable: true; onClicked: sh.launch("plasmawindowed org.kde.plasma.clipboard") }
-    SettingCard { icon: "system-run-symbolic"; title: "Autostart"; description: "Apps and scripts that start when you sign in"; external: true; clickable: true; onClicked: sh.kcm("kcm_autostart") }
+    SettingCard { requires: "kde"; icon: "window-duplicate-symbolic"; title: "Multitasking"; description: "Virtual desktops, window switching, screen edges"; external: true; clickable: true; onClicked: sh.kcm("kcm_kwin_virtualdesktops") }
+    SettingCard { requires: "kde"; icon: "edit-paste-symbolic"; title: "Clipboard"; description: "Clipboard history and actions"; external: true; clickable: true; onClicked: sh.launch("plasmawindowed org.kde.plasma.clipboard") }
+    SettingCard { requires: "kde"; icon: "system-run-symbolic"; title: "Autostart"; description: "Apps and scripts that start when you sign in"; external: true; clickable: true; onClicked: sh.kcm("kcm_autostart") }
     SettingCard { icon: "help-about-symbolic"; title: "About"; description: "Device specifications, rename PC, KDE Plasma specifications"; clickable: true; onClicked: app.go("about") }
 }

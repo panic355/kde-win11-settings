@@ -69,7 +69,7 @@ Page {
     SettingCard { icon: "internet-services-symbolic"; title: "Proxy"; description: "Proxy server for Wi‑Fi and Ethernet connections"; external: true; clickable: true; onClicked: sh.kcm("kcm_proxy") }
 
     SectionLabel { text: "Related settings" }
-    SettingCard {
+    SettingCard { requires: "kde";
         icon: "network-connect-symbolic"; title: "Advanced network settings"; description: "View all network adapters, network reset"
         external: true; clickable: true
         onClicked: sh.launchFirst(["kde-nm-connection-editor", "systemsettings kcm_networkmanagement"])

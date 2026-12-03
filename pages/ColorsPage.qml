@@ -4,6 +4,7 @@ import "../components"
 
 Page {
     id: p
+    requires: "kde"         // all of it is KDE Plasma configuration
     property var schemes: []
     property string scheme: ""
     property string accent: ""
@@ -93,10 +94,10 @@ Page {
             FButton { text: "Reset"; onClicked: { sh.run("kwriteconfig6 --file kdeglobals --group General --key AccentColor --delete; plasma-apply-colorscheme " + sh.q(p.scheme === "BreezeDark" ? "BreezeLight" : "BreezeDark") + " && plasma-apply-colorscheme " + sh.q(p.scheme), () => p.load()); theme.accentOverride = "transparent" } }
         }
     }
-    SettingCard { icon: "window-symbolic"; title: "Show accent color on title bars"; description: "Use the accent color on window title bars and borders"; external: true; clickable: true; onClicked: sh.kcm("kcm_colors") }
+    SettingCard { requires: "kde"; icon: "window-symbolic"; title: "Show accent color on title bars"; description: "Use the accent color on window title bars and borders"; external: true; clickable: true; onClicked: sh.kcm("kcm_colors") }
 
     SectionLabel { text: "Related settings" }
     SettingCard { icon: "preferences-desktop-theme-global-symbolic"; title: "Themes"; description: "Global theme, icons, mouse cursor"; clickable: true; onClicked: app.go("themes") }
-    SettingCard { icon: "window-duplicate-symbolic"; title: "Application style"; description: "Widget style and GTK apps"; external: true; clickable: true; onClicked: sh.kcm("kcm_style") }
+    SettingCard { requires: "kde"; icon: "window-duplicate-symbolic"; title: "Application style"; description: "Widget style and GTK apps"; external: true; clickable: true; onClicked: sh.kcm("kcm_style") }
     SettingCard { icon: "color-mode-invert-text-symbolic"; title: "Contrast & color filters"; description: "Invert colors, colorblindness correction"; clickable: true; onClicked: app.go("accessibility") }
 }

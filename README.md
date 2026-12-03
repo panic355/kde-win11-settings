@@ -1,9 +1,23 @@
 # KDE Win11 Settings
 
-A settings app for KDE Plasma 6 laid out like Windows 11 Settings, written in pure QML.
+A settings app for KDE Plasma 6 and Hyprland laid out like Windows 11 Settings, written in pure QML.
 It works on top of Plasma's own tools (kscreen-doctor, pactl/wpctl, nmcli, bluetoothctl,
 kwriteconfig6, pacman, flatpak …) and opens the matching System Settings module for
 anything it doesn't cover itself.
+
+## KDE Plasma and Hyprland
+
+The app works on both. It detects which one you're running, and settings that only exist on
+the other are shown dimmed with a note ("Only on KDE Plasma"), so nothing silently does nothing.
+
+On Hyprland:
+- **Display** (resolution, refresh rate, scale, orientation, VRR) goes through `hyprctl`
+- **Background** pictures go through hyprpaper, **night light** through hyprsunset
+- Changes apply right away and are saved to `~/.config/hypr/kde-win11-settings.lua` (or `.conf`
+  on older Hyprland) and a marked block in `hyprpaper.conf`. Your own config is only changed when
+  you press **Load at startup**, which adds the one line that loads that file.
+- Wi‑Fi, Bluetooth, sound, apps, gaming, updates and storage work the same as on KDE
+- Themes, colors, accessibility and other KDE configuration are shown but can't be changed
 
 ## Pages
 
