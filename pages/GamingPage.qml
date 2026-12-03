@@ -45,6 +45,32 @@ Page {
         })
     }
     Component.onCompleted: scan()
+    // smart tab's state (parked game, fallback) lives in Hyprland: re-read it when coming back
+    onVisibleChanged: if (visible) desk.refreshHypr()
+
+    // ---- Smart tab (Hyprland): Super hides / brings back a fullscreen game ----------------
+    property string smartError: ""
+    readonly property var smartTab: desk.hypr.smartTab || ({})
+    // what Super does when nothing is fullscreen: [label, preset, kind, value]
+    readonly property var fallbacks: [
+        ["Open the Noctalia launcher", "noctalia", "exec", "noctalia msg panel-toggle launcher"],
+        ["Toggle ii search", "ii", "dispatch", 'hl.dsp.global("quickshell:searchToggleRelease")'],
+        ["Open fuzzel", "fuzzel", "exec", "pkill fuzzel || fuzzel"],
+        ["Open rofi", "rofi", "exec", "pkill rofi || rofi -show drun"],
+        ["Open wofi", "wofi", "exec", "pkill wofi || wofi --show drun"],
+        ["Nothing", "none", "none", ""],
+        ["Run a command…", "custom", "exec", ""]
+    ]
+    function smartRun(args) {
+        smartError = ""
+        sh.run(desk.hyprHelper + " " + args, (o, code, err) => {
+            if (code !== 0) smartError = (err || o).trim() || "exit code " + code
+            desk.refreshHypr()
+        })
+    }
+    function setFallback(preset, kind, value) {
+        smartRun("smarttab-fallback " + kind + " " + sh.q(value || "-") + " " + preset)
+    }
 
     function launch(t) {
         const st = status[t.id]
@@ -170,6 +196,65 @@ Page {
         }
     }
     Connections { target: installer; function onFinished(name, ok) { if (ok) p.scan() } }
+
+    SectionLabel { text: "Fullscreen games" }
+    HyprConfigBar {}
+    InfoBar {
+        visible: p.smartError !== ""
+        severity: "error"; title: "Couldn't change smart tab"; message: p.smartError
+        FButton { text: "Dismiss"; onClicked: p.smartError = "" }
+    }
+    ExpanderCard {
+        id: smart
+        requires: "hyprland"
+        icon: "view-fullscreen-symbolic"; title: "Smart tab"
+        readonly property bool oldHyprland: desk.hypr.flavour === "conf"
+        readonly property var parked: p.smartTab.parked || ({})
+        description: oldHyprland ? "Needs Hyprland 0.55 or newer"
+                   : parked.title ? "Hidden now: " + parked.title + " · tap Super to bring it back"
+                   : "Tap Super to hide a fullscreen game, and tap it again to bring it back. The game keeps running meanwhile."
+        header: Toggle {
+            accessibleName: "Smart tab"
+            enabled: !smart.oldHyprland
+            checked: !!p.smartTab.enabled
+            onToggled: c => p.smartRun("smarttab " + (c ? "on" : "off"))
+        }
+        SettingCard {
+            indent: true; title: "When nothing is fullscreen"
+            description: "What tapping Super does otherwise. Smart tab takes over the Super key from your config's own bind."
+            FCombo {
+                id: fbCombo
+                implicitWidth: 260
+                readonly property var sh_: p.smartTab.shells || ({})
+                readonly property string cur: (p.smartTab.fallback || {}).preset || "none"
+                model: p.fallbacks.map(f => f[0] + (["noctalia", "ii", "fuzzel", "rofi", "wofi"].includes(f[1]) && sh_[f[1]] === undefined ? " (not installed)" : ""))
+                currentIndex: Math.max(0, p.fallbacks.findIndex(f => f[1] === cur))
+                onActivated: i => {
+                    const f = p.fallbacks[i]
+                    if (f[1] === "custom") p.setFallback("custom", "exec", cmdField.text.trim() || (p.smartTab.fallback || {}).value || "")
+                    else p.setFallback(f[1], f[2], f[3])
+                }
+            }
+        }
+        SettingCard {
+            indent: true; title: "Command"
+            visible: fbCombo.cur === "custom"
+            description: "Runs in a shell when you tap Super and nothing is fullscreen"
+            FTextField {
+                id: cmdField
+                implicitWidth: 300
+                placeholderText: "e.g. walker"
+                text: (p.smartTab.fallback || {}).preset === "custom" ? (p.smartTab.fallback || {}).value || "" : ""
+                onEditingFinished: if (text.trim()) p.setFallback("custom", "exec", text.trim()); else p.setFallback("custom", "none", "")
+            }
+        }
+        SettingCard {
+            indent: true; visible: !!smart.parked.title
+            icon: "window-restore-symbolic"; title: "Hidden game"
+            description: smart.parked.title + (smart.parked.class ? " · " + smart.parked.class : "")
+            FButton { text: "Bring it back"; onClicked: sh.run(desk.superTap + " restore", () => desk.refreshHypr()) }
+        }
+    }
 
     SectionLabel { text: "Related settings" }
     SettingCard { icon: "input-gamepad-symbolic"; title: "Controllers"; description: "Connected controllers, Steam Controller without Steam, live test"; clickable: true; onClicked: app.go("controllers") }

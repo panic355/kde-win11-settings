@@ -187,6 +187,7 @@ ApplicationWindow {
         ["Launch options", "launchopts", "gamescope command steam wayland hdr fsr"],
         ["Gamescope", "launchopts", "upscaling fsr nis"],
         ["Controllers", "controllers", "gamepad joystick test"],
+        ["Smart tab", "gaming", "super key hide park fullscreen game hyprland"],
         ["OptiScaler", "optiscaler", "fsr4 fsr 4 xess dlss upscaler frame generation goverlay bgmod fakenvapi"],
         ["FSR 4", "optiscaler", "fsr4 upgrade amd rdna upscaling optiscaler"],
         ["Steam Controller", "controllers", "valve puck without steam lutris xbox bridge"],

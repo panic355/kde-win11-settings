@@ -14,6 +14,7 @@ QtObject {
     // Hyprland: helpers/hypr.py does monitors, wallpaper and night light; `hypr` is its state
     // (config flavour, whether the main config loads our file, daemons, night light)
     readonly property string hyprHelper: "python3 -I " + sh.q(decodeURIComponent(Qt.resolvedUrl("helpers/hypr.py").toString().replace(/^file:\/\//, "")))
+    readonly property string superTap: "python3 -I " + sh.q(decodeURIComponent(Qt.resolvedUrl("helpers/super-tap.py").toString().replace(/^file:\/\//, "")))
     property var hypr: ({})
     function refreshHypr(cb) {
         if (!isHyprland) return

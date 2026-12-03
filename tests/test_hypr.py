@@ -52,6 +52,20 @@ with tempfile.TemporaryDirectory() as t:
     open(os.path.join(pkg, "big.png"), "wb").write(b"x" * 100)
     check("wallpaper package → its largest image", h.image_of(os.path.join(t, "Next")).endswith("big.png"))
 
+    # smart tab: our file unbinds Super-alone, then binds it to super-tap.py
+    st3 = dict(STATE, smartTab={"enabled": True, "fallback": {"kind": "none", "value": "", "preset": "none"}})
+    h.write_managed(st3)
+    lua = open(os.path.join(t, "hypr", "kde-win11-settings.lua")).read()
+    check("smart tab: unbind before bind", lua.index('hl.unbind("SUPER + Super_L")') < lua.index('hl.bind("SUPER + Super_L"'))
+    check("smart tab: binds super-tap.py on release", "super-tap.py" in lua and "release = true" in lua)
+    h.write_managed(dict(STATE, smartTab={"enabled": False}))
+    check("smart tab off: no Super bind", "Super_L" not in open(os.path.join(t, "hypr", "kde-win11-settings.lua")).read())
+    try:
+        h.smarttab_fallback("rm -rf", "x", "custom"); bad = False
+    except ValueError:
+        bad = True
+    check("fallback kind is validated", bad)
+
 with tempfile.TemporaryDirectory() as t:
     os.makedirs(os.path.join(t, "hypr"))
     open(os.path.join(t, "hypr", "hyprland.conf"), "w").write("monitor = ,preferred,auto,1\n")

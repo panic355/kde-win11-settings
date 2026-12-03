@@ -16,6 +16,8 @@ On Hyprland:
 - Changes apply right away and are saved to `~/.config/hypr/kde-win11-settings.lua` (or `.conf`
   on older Hyprland) and a marked block in `hyprpaper.conf`. Your own config is only changed when
   you press **Load at startup**, which adds the one line that loads that file.
+- **Smart tab** (Gaming): tap Super to hide a fullscreen game and tap again to bring it back;
+  otherwise Super opens your launcher (Noctalia, ii search, fuzzel, rofi, wofi or a command)
 - Wi‑Fi, Bluetooth, sound, apps, gaming, updates and storage work the same as on KDE
 - Themes, colors, accessibility and other KDE configuration are shown but can't be changed
 

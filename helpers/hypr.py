@@ -14,9 +14,11 @@ loads our file (the app only runs that when you press the button for it).
   hypr.py wallpapers                              → JSON: per monitor { name, x, y, w, h, path, fit }
   hypr.py wallpaper MONITORS PATH FIT [save]      MONITORS: comma separated, or * for all
   hypr.py nightlight on|off TEMP
+  hypr.py smarttab on|off                         Super taps hide/restore a fullscreen game (super-tap.py)
+  hypr.py smarttab-fallback KIND VALUE            what Super does otherwise: exec CMD | dispatch LUA | none -
   hypr.py include
 """
-import glob, json, os, re, shutil, subprocess, sys, tempfile, time
+import glob, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
 HYPR = os.path.join(CONF, "hypr")
@@ -90,6 +92,20 @@ def lua_str(s):
     return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+SUPER_TAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "super-tap.py")
+SMART_KEY = "SUPER + Super_L"
+
+
+def smart_lines(st):
+    """Lua lines binding Super (alone, on release) to super-tap.py, replacing any other such bind."""
+    if not st.get("smartTab", {}).get("enabled"):
+        return []
+    return ["-- Smart tab: tap Super to hide or bring back a fullscreen game (replaces other Super-alone binds)",
+            "hl.unbind(%s)" % lua_str(SMART_KEY),
+            'hl.bind(%s, hl.dsp.exec_cmd(%s), { release = true, description = "Smart tab: hide or bring back a fullscreen game" })'
+            % (lua_str(SMART_KEY), lua_str("python3 -I " + shlex.quote(SUPER_TAP)))]
+
+
 def write_managed(st):
     """Regenerate our Hyprland config file from the saved state."""
     starts = []
@@ -108,6 +124,7 @@ def write_managed(st):
             lines.append('hl.on("hyprland.start", function ()')
             lines += ["    hl.exec_cmd(%s)" % lua_str(c) for c in starts]
             lines.append("end)")
+        lines += smart_lines(st)
     else:
         lines.append("# Written by Settings (Fluent): changes made in the app replace this file.")
         for name, m in sorted(st.get("monitors", {}).items()):
@@ -280,17 +297,101 @@ def nightlight(on, temp):
     save_state(st)
 
 
+# ---- smart tab (super-tap.py) ----------------------------------------------------------------
+FALLBACKS = [   # what Super does when no game is fullscreen, in order of preference when guessing
+    ("noctalia", "exec", "noctalia msg panel-toggle launcher"),
+    ("ii", "dispatch", 'hl.dsp.global("quickshell:searchToggleRelease")'),
+    ("fuzzel", "exec", "pkill fuzzel || fuzzel"),
+    ("rofi", "exec", "pkill rofi || rofi -show drun"),
+    ("wofi", "exec", "pkill wofi || wofi --show drun"),
+]
+
+
+def shells():
+    """Launchers/shells present: name → running (True) / installed (False)."""
+    out = {}
+    if running("noctalia") or subprocess.run(["pgrep", "-f", "noctalia"], capture_output=True).returncode == 0:
+        out["noctalia"] = True
+    elif shutil.which("noctalia"):
+        out["noctalia"] = False
+    qs = subprocess.run(["pgrep", "-af", "(^|/)(qs|quickshell)( |$)"], capture_output=True, text=True).stdout
+    if qs.strip():
+        out["ii"] = True
+    elif shutil.which("qs") or shutil.which("quickshell"):
+        out["ii"] = False
+    for n in ("fuzzel", "rofi", "wofi"):
+        if shutil.which(n):
+            out[n] = running(n)
+    return out
+
+
+def guess_fallback():
+    sh = shells()
+    for want_running in (True, False):
+        for name, kind, value in FALLBACKS:
+            if name in sh and sh[name] == want_running:
+                return {"kind": kind, "value": value, "preset": name}
+    return {"kind": "none", "value": "", "preset": "none"}
+
+
+def live_reload(lines_if_not_included):
+    """Apply our file now: reload the config if it loads our file, else run the lines directly."""
+    main = main_config()
+    if os.path.exists(main) and "kde-win11-settings" in open(main, errors="replace").read():
+        hyprctl("reload", "config-only", check=True)
+    else:
+        for l in lines_if_not_included:
+            if not l.startswith("--"):
+                hyprctl("eval", l, check=True)
+
+
+def smarttab(on):
+    if flavour() != "lua":
+        raise RuntimeError("smart tab needs Hyprland 0.55 or newer (Lua config)")
+    st = load_state()
+    tab = st.setdefault("smartTab", {})
+    tab["enabled"] = bool(on)
+    if on and not tab.get("fallback"):
+        tab["fallback"] = guess_fallback()
+    save_state(st)
+    if on:
+        live_reload(smart_lines(st))
+    else:
+        # binds added live survive a reload, so drop ours first; the reload then brings back
+        # whatever your own config binds to Super
+        hyprctl("eval", "hl.unbind(%s)" % lua_str(SMART_KEY), check=True)
+        hyprctl("reload", "config-only", check=True)
+
+
+def smarttab_fallback(kind, value, preset):
+    if kind not in ("exec", "dispatch", "none"):
+        raise ValueError("kind must be exec, dispatch or none")
+    st = load_state()
+    st.setdefault("smartTab", {})["fallback"] = {"kind": kind, "value": "" if kind == "none" else value, "preset": preset}
+    save_state(st)
+
+
 # ---- state / include ------------------------------------------------------------------------
 def state():
     main = main_config()
     inc = os.path.exists(main) and "kde-win11-settings" in open(main, errors="replace").read()
     st = load_state()
     return {"flavour": flavour(), "main": main, "managed": managed(), "included": inc,
-            "hasSaved": bool(st.get("monitors") or st.get("wallpapers") or st.get("nightlight", {}).get("on")),
+            "hasSaved": bool(st.get("monitors") or st.get("wallpapers") or st.get("nightlight", {}).get("on")
+                             or st.get("smartTab", {}).get("enabled")),
             "hyprpaper": {"installed": bool(shutil.which("hyprpaper")), "running": running("hyprpaper")},
             "hyprsunset": {"installed": bool(shutil.which("hyprsunset")), "running": running("hyprsunset")},
             "nightlight": st.get("nightlight", {"on": False, "temp": 4500}),
+            "smartTab": dict(st.get("smartTab", {}), shells=shells(), parked=parked_info()),
             "otherWallpapers": other_wallpapers()}
+
+
+def parked_info():
+    try:
+        r = subprocess.run([sys.executable, "-I", SUPER_TAP, "status"], capture_output=True, text=True, timeout=5)
+        return json.loads(r.stdout or "{}")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
 
 
 def include():
@@ -325,6 +426,10 @@ def main(argv):
             set_wallpaper(argv[2], argv[3], argv[4], len(argv) == 6 and argv[5] == "save")
         elif cmd == "nightlight" and len(argv) == 4 and argv[2] in ("on", "off"):
             nightlight(argv[2] == "on", argv[3])
+        elif cmd == "smarttab" and len(argv) == 3 and argv[2] in ("on", "off"):
+            smarttab(argv[2] == "on")
+        elif cmd == "smarttab-fallback" and len(argv) in (4, 5):
+            smarttab_fallback(argv[2], argv[3], argv[4] if len(argv) == 5 else "custom")
         elif cmd == "include":
             include()
         else:
