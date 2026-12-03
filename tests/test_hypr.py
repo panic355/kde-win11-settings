@@ -66,6 +66,32 @@ with tempfile.TemporaryDirectory() as t:
         bad = True
     check("fallback kind is validated", bad)
 
+    # dotfiles setups: hyprland.lua / hyprpaper.conf are symlinks into a repo → the repo file changes
+    repo = os.path.join(t, "dots"); os.makedirs(repo)
+    for name, body in (("hyprland.lua", "-- mine\n"), ("hyprpaper.conf", "splash = false\n")):
+        real = os.path.join(repo, name); open(real, "w").write(body)
+        link = os.path.join(t, "hypr", name)
+        os.remove(link); os.symlink(real, link)
+    h.include(); h.write_paper(STATE)
+    check("symlinked configs stay symlinks", os.path.islink(os.path.join(t, "hypr", "hyprland.lua")) and os.path.islink(os.path.join(t, "hypr", "hyprpaper.conf")))
+    check("…and the linked files get the change", "kde-win11-settings" in open(os.path.join(repo, "hyprland.lua")).read() and h.BEGIN in open(os.path.join(repo, "hyprpaper.conf")).read())
+    h.write_paper({"wallpapers": {"*": {"path": "/w/#1 best.png", "fit": "cover"}}})
+    check("'#' in a path is escaped for hyprlang", "path = /w/##1 best.png" in open(os.path.join(repo, "hyprpaper.conf")).read())
+
+    # live wallpaper: Stretch is "fill" in hyprpaper.conf but "stretch" for hyprctl; commas refused
+    calls = []
+    h.hyprctl = lambda *a, check=False: (calls.append(a), "[]")[1] if a[:1] != ("monitors",) else '[{"name": "DP-1"}]'
+    h.ensure_running = lambda *a, **k: None
+    img = os.path.join(t, "a pic.png"); open(img, "wb").write(b"x")
+    h.set_wallpaper("DP-1", img, "fill", False)
+    check("Stretch is sent to hyprctl as 'stretch'", ("hyprpaper", "wallpaper", "DP-1,%s,stretch" % img) in calls)
+    comma = os.path.join(t, "a,b.png"); open(comma, "wb").write(b"x")
+    try:
+        h.set_wallpaper("DP-1", comma, "cover", False); refused = False
+    except RuntimeError:
+        refused = True
+    check("a path with a comma is refused with a message", refused)
+
 with tempfile.TemporaryDirectory() as t:
     os.makedirs(os.path.join(t, "hypr"))
     open(os.path.join(t, "hypr", "hyprland.conf"), "w").write("monitor = ,preferred,auto,1\n")
@@ -77,4 +103,15 @@ with tempfile.TemporaryDirectory() as t:
     check(".conf autostart", "exec-once = pgrep -x hyprsunset >/dev/null || hyprsunset -t 4000" in conf)
     h.include()
     check(".conf include is a source line", "source = " + os.path.join(t, "hypr", "kde-win11-settings.conf") in open(os.path.join(t, "hypr", "hyprland.conf")).read())
+with tempfile.TemporaryDirectory() as t:
+    import subprocess
+    os.makedirs(os.path.join(t, "hypr")); open(os.path.join(t, "hypr", "hyprland.lua"), "w").write("")
+    env = dict(os.environ, XDG_CONFIG_HOME=t)
+    helper = os.path.join(here, "..", "helpers", "hypr.py")
+    code = ("import importlib.util,sys;sys.dont_write_bytecode=True;s=importlib.util.spec_from_file_location('h',%r);h=importlib.util.module_from_spec(s);"
+            "s.loader.exec_module(h);n=sys.argv[1]\nwith h.Lock():\n st=h.load_state();st.setdefault('monitors',{})[n]={'mode':'1x1@60','position':'0x0','scale':1,'transform':0,'vrr':0};h.save_state(st)") % helper
+    procs = [subprocess.Popen([sys.executable, "-I", "-c", code, "MON-%d" % i], env=env) for i in range(10)]
+    for pr in procs: pr.wait()
+    import json
+    check("parallel saves under the lock keep every monitor", len(json.load(open(os.path.join(t, "kde-win11-settings", "hyprland.json")))["monitors"]) == 10)
 print("Totals:", "%d failed" % fails); sys.exit(1 if fails else 0)

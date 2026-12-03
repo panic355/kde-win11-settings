@@ -10,7 +10,7 @@ to bring it back. Bound to Super by Settings (Fluent) → Gaming → Smart tab.
   super-tap.py status     → JSON: the parked window, if any { title, class, workspace }
   super-tap.py restore    bring a parked window back (the app's Restore button)
 """
-import json, os, subprocess, sys
+import json, os, re, subprocess, sys
 
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
 PARKED = os.path.join(RUNTIME, "kde-win11-settings-parked.json")
@@ -54,13 +54,19 @@ def parked():
     return st
 
 
+def workspace_ref(name):
+    """Numbered workspaces by number, named ones as name:… (a bare name could be read as something else)."""
+    return name if re.fullmatch(r"-?\d+", str(name)) or str(name).startswith(("special:", "name:")) else "name:" + str(name)
+
+
 def restore(st):
-    os.remove(PARKED)
     a = "address:" + st["address"]
-    dispatch("hl.dsp.window.move({ workspace = %s, window = %s })" % (lua_str(st["workspace"]), lua_str(a)))
+    dispatch("hl.dsp.window.move({ workspace = %s, window = %s })" % (lua_str(workspace_ref(st["workspace"])), lua_str(a)))
     dispatch("hl.dsp.focus({ window = %s })" % lua_str(a))
-    if st.get("fullscreen"):
-        dispatch('hl.dsp.window.fullscreen({ action = "set", window = %s })' % lua_str(a))
+    mode = {1: "maximized", 2: "fullscreen"}.get(int(st.get("fullscreen") or 0))
+    if mode:
+        dispatch('hl.dsp.window.fullscreen({ action = "set", mode = %s, window = %s })' % (lua_str(mode), lua_str(a)))
+    os.remove(PARKED)
 
 
 def fallback():
@@ -85,7 +91,8 @@ def tap():
         w = json.loads(hypr("activewindow", "-j") or "{}")
     except ValueError:
         w = {}
-    if w.get("address") and w.get("fullscreen", 0) != 0:
+    # 2 = fullscreen (games); 1 = maximized, which isn't hidden: Super opens the launcher as usual
+    if w.get("address") and w.get("fullscreen", 0) == 2:
         json.dump({"address": w["address"], "workspace": w["workspace"]["name"], "fullscreen": w["fullscreen"]},
                   open(PARKED, "w"))
         dispatch('hl.dsp.window.move({ workspace = "special:parked", follow = false, window = %s })'

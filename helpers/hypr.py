@@ -18,7 +18,7 @@ loads our file (the app only runs that when you press the button for it).
   hypr.py smarttab-fallback KIND VALUE            what Super does otherwise: exec CMD | dispatch LUA | none -
   hypr.py include
 """
-import glob, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import fcntl, glob, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
 HYPR = os.path.join(CONF, "hypr")
@@ -70,6 +70,7 @@ def load_state():
 
 
 def atomic_write(path, text):
+    path = os.path.realpath(path)          # dotfiles symlinks (stow…): edit the target, keep the link
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".kws-")
     try:
@@ -210,7 +211,8 @@ def ensure_running(name, args=()):
 def paper_text(st):
     blocks = [BEGIN]
     for name, w in sorted(st.get("wallpapers", {}).items()):
-        blocks += ["wallpaper {", "    monitor = " + ("" if name == "*" else name), "    path = " + w["path"], "    fit_mode = " + w["fit"], "}"]
+        # hyprlang: '#' starts a comment unless written as '##'
+        blocks += ["wallpaper {", "    monitor = " + ("" if name == "*" else name), "    path = " + w["path"].replace("#", "##"), "    fit_mode = " + w["fit"], "}"]
     blocks.append(END)
     return "\n".join(blocks)
 
@@ -265,10 +267,13 @@ def set_wallpaper(mons, path, fit, save):
     img = image_of(path)
     if not os.path.isfile(img):
         raise RuntimeError("not an image file: " + path)
+    if "," in img or "\n" in img:
+        raise RuntimeError("hyprpaper can't use a picture whose path contains a comma: rename or move " + os.path.basename(img))
     ensure_running("hyprpaper")
     names = [m["name"] for m in json.loads(hyprctl("monitors", "-j") or "[]")] if mons == "*" else mons.split(",")
+    live_fit = {"fill": "stretch"}.get(fit, fit)     # hyprctl's word for it; anything unknown means cover
     for n in names:
-        hyprctl("hyprpaper", "wallpaper", "%s,%s,%s" % (n, img, fit), check=True)
+        hyprctl("hyprpaper", "wallpaper", "%s,%s,%s" % (n, img, live_fit), check=True)
     if save:
         st = load_state()
         ws = st.setdefault("wallpapers", {})
@@ -360,7 +365,9 @@ def smarttab(on):
         # binds added live survive a reload, so drop ours first; the reload then brings back
         # whatever your own config binds to Super
         hyprctl("eval", "hl.unbind(%s)" % lua_str(SMART_KEY), check=True)
-        hyprctl("reload", "config-only", check=True)
+        main = main_config()
+        if os.path.exists(main) and "kde-win11-settings" in open(main, errors="replace").read():
+            hyprctl("reload", "config-only", check=True)
 
 
 def smarttab_fallback(kind, value, preset):
@@ -406,7 +413,26 @@ def include():
                  + comment + " Settings (Fluent): monitors, wallpaper and night light set in the app\n" + include_line() + "\n")
 
 
+class Lock:
+    """One change at a time: several calls at once (a fit change on every monitor) would each
+    read the saved state, change it and write it back, losing the others' changes."""
+    def __enter__(self):
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        self.fd = os.open(STATE + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+    def __exit__(self, *a):
+        fcntl.flock(self.fd, fcntl.LOCK_UN); os.close(self.fd)
+
+
 def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd in ("state", "monitors", "wallpapers"):
+        return run(argv)
+    with Lock():
+        return run(argv)
+
+
+def run(argv):
     try:
         cmd = argv[1] if len(argv) > 1 else ""
         if cmd == "state":
