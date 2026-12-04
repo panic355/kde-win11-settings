@@ -76,6 +76,7 @@ var entries = [
     {"t": "Good to know", "d": "Games that read controllers through SDL directly may list the Steam Controller twice (the real one and the Xbox pad). That only matters in local multiplayer. Rumble from games is passed through to the controller.", "r": "controllers", "s": "Try it", "p": ""},
     {"t": "Game controllers", "d": "Calibrate and test with KDE's tool", "r": "controllers", "s": "Related settings", "p": ""},
     {"t": "Steam Input settings", "d": "Layouts for games launched from Steam", "r": "controllers", "s": "Related settings", "p": ""},
+    {"t": "Make this my main display", "d": "", "r": "display", "s": "", "p": ""},
     {"t": "Night light", "d": "", "r": "display", "s": "Brightness & color", "p": ""},
     {"t": "Strength", "d": "", "r": "display", "s": "Brightness & color", "p": "Night light"},
     {"t": "Schedule night light", "d": "", "r": "display", "s": "Brightness & color", "p": "Night light"},

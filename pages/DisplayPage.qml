@@ -136,7 +136,8 @@ Page {
         const r = { mode: o.currentModeId, pos: o.pos.x + "x" + o.pos.y, scale: o.scale, transform: o.transform, vrr: o.vrrPolicy }
         const i = arg ? arg.indexOf(".") : -1
         const k = i > 0 ? arg.slice(0, i) : "", v = i > 0 ? arg.slice(i + 1) : ""
-        if (k === "mode") r.mode = v
+        if (k === "position") r.pos = v.replace(",", "x")
+        else if (k === "mode") r.mode = v
         else if (k === "scale") r.scale = +v
         else if (k === "rotation") r.transform = transforms[v] !== undefined ? transforms[v] : 0
         else if (k === "vrrpolicy") r.vrr = vrrs[v] !== undefined ? vrrs[v] : 0
@@ -162,6 +163,68 @@ Page {
             if (revertArg) { pendingRevert = "kscreen-doctor output." + o.name + "." + revertArg; keepDialog.open() }
         })
     }
+    // ---- arrangement (Windows' "Rearrange your displays") ----
+    // logical size: the mode's pixels / scale, turned for portrait
+    function logicalOf(o) {
+        const m = currentMode(o) || { size: { width: 1920, height: 1080 } }
+        const portrait = o.rotation === 2 || o.rotation === 8
+        const w = m.size.width / (o.scale || 1), h = m.size.height / (o.scale || 1)
+        return { w: Math.round(portrait ? h : w), h: Math.round(portrait ? w : h) }
+    }
+    // numbered left to right, top to bottom (also what Identify shows)
+    readonly property var numbered: outputs.slice().sort((a, b) => a.pos.x - b.pos.x || a.pos.y - b.pos.y).map(o => o.name)
+    function overlaps(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
+    // where a dropped monitor goes: touching the nearest other monitor's edge, lined up with its
+    // top/bottom (or left/right) when close, never overlapping; then shifted so the top-left is 0,0
+    function snap(rects, i, nx, ny) {
+        const r = rects[i], others = rects.filter((_, j) => j !== i)
+        if (!others.length) return rects
+        const near = (a, b) => Math.abs(a - b) < 80
+        const cands = []
+        for (const o of others) {
+            const mY = Math.min(100, r.h / 4, o.h / 4), mX = Math.min(100, r.w / 4, o.w / 4)
+            let y = Math.max(o.y - r.h + mY, Math.min(ny, o.y + o.h - mY))
+            if (near(y, o.y)) y = o.y; else if (near(y + r.h, o.y + o.h)) y = o.y + o.h - r.h
+            let x = Math.max(o.x - r.w + mX, Math.min(nx, o.x + o.w - mX))
+            if (near(x, o.x)) x = o.x; else if (near(x + r.w, o.x + o.w)) x = o.x + o.w - r.w
+            cands.push({ x: o.x + o.w, y: y }, { x: o.x - r.w, y: y }, { x: x, y: o.y + o.h }, { x: x, y: o.y - r.h })
+        }
+        let best = null, bestD = Infinity
+        for (const c of cands) {
+            const moved = Object.assign({}, r, c)
+            if (others.some(o => overlaps(moved, o))) continue
+            const d = Math.hypot(c.x - nx, c.y - ny)
+            if (d < bestD) { bestD = d; best = c }
+        }
+        if (!best) return rects
+        const out = rects.map((x, j) => j === i ? Object.assign({}, x, best) : Object.assign({}, x))
+        const minX = Math.min(...out.map(x => x.x)), minY = Math.min(...out.map(x => x.y))
+        return out.map(x => Object.assign(x, { x: Math.round(x.x - minX), y: Math.round(x.y - minY) }))
+    }
+    function applyArrangement(rects) {
+        error = ""
+        const changed = rects.filter(r => { const o = outputs.find(x => x.name === r.name); return o && (o.pos.x !== r.x || o.pos.y !== r.y) })
+        if (!changed.length) return
+        if (desk.isHyprland) {
+            const cmd = rects.map(r => hyprRule(outputs.find(x => x.name === r.name), "position." + r.x + "," + r.y)).join(" && ")
+            const revert = outputs.map(o => hyprRule(o, null)).join(" && ")
+            sh.run(cmd, (out, code, err) => {
+                load()
+                if (code !== 0) { error = (err || out).trim() || "hyprctl failed (exit code " + code + ")"; sh.run(revert, () => load()); return }
+                pendingRevert = revert
+                pendingKeep = rects.map(r => hyprRule(outputs.find(x => x.name === r.name), "position." + r.x + "," + r.y) + " save").join(" && ")
+                keepDialog.open()
+            })
+            return
+        }
+        const args = rects.map(r => "output." + r.name + ".position." + r.x + "," + r.y).join(" ")
+        const revert = "kscreen-doctor " + outputs.map(o => "output." + o.name + ".position." + o.pos.x + "," + o.pos.y).join(" ")
+        sh.run("kscreen-doctor " + args, (out, code, err) => {
+            load()
+            if (code !== 0) { error = (err || out).trim() || "kscreen-doctor failed (exit code " + code + ")"; return }
+            pendingRevert = revert; keepDialog.open()
+        })
+    }
     function setNightLight(on) { setNight(on, nightTemp, nightMode, nightStart, nightEnd) }
     readonly property var rotations: [["Landscape", "normal", 1], ["Portrait", "left", 2], ["Landscape (flipped)", "inverted", 4], ["Portrait (flipped)", "right", 8]]
     readonly property var scales: [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3]
@@ -178,8 +241,115 @@ Page {
         FButton { text: "Dismiss"; onClicked: p.error = "" }
     }
     HyprConfigBar {}
+    IdentifyScreens { id: identify }
 
-    SectionLabel { text: "Brightness & color"; Layout.topMargin: 0 }
+    // ---- Rearrange your displays ----
+    Rectangle {
+        id: arr
+        visible: p.outputs.length > 0
+        Layout.fillWidth: true
+        implicitHeight: arrCol.implicitHeight + 32
+        radius: theme.radius; color: theme.card; border.color: theme.cardBorder
+        property var rects: []          // { name, x, y, w, h } logical; edited copy of the outputs
+        property string selected: ""
+        readonly property bool dirty: rects.some(r => { const o = p.outputs.find(x => x.name === r.name); return o && (o.pos.x !== r.x || o.pos.y !== r.y) })
+        function reset() { rects = p.outputs.map(o => Object.assign({ name: o.name, x: o.pos.x, y: o.pos.y }, p.logicalOf(o))) }
+        Connections { target: p; function onOutputsChanged() { arr.reset() } }
+        readonly property real minX: rects.length ? Math.min(...rects.map(r => r.x)) : 0
+        readonly property real minY: rects.length ? Math.min(...rects.map(r => r.y)) : 0
+        readonly property real spanW: rects.length ? Math.max(...rects.map(r => r.x + r.w)) - minX : 1
+        readonly property real spanH: rects.length ? Math.max(...rects.map(r => r.y + r.h)) - minY : 1
+        ColumnLayout {
+            id: arrCol
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
+            spacing: 12
+            Txt {
+                text: p.outputs.length > 1 ? "Select a display to change its settings. Drag displays to rearrange them."
+                                           : "One display connected"
+                secondary: true; wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
+            Item {
+                id: area
+                Layout.fillWidth: true
+                implicitHeight: 220
+                // tiles at 75 % of the space so there's room to drag around them
+                readonly property real sc: Math.min(width * 0.75 / arr.spanW, height * 0.75 / arr.spanH)
+                readonly property real offX: (width - arr.spanW * sc) / 2
+                readonly property real offY: (height - arr.spanH * sc) / 2
+                Repeater {
+                    model: arr.rects
+                    Rectangle {
+                        id: tile
+                        required property var modelData
+                        required property int index
+                        readonly property int num: p.numbered.indexOf(modelData.name) + 1
+                        x: area.offX + (modelData.x - arr.minX) * area.sc
+                        y: area.offY + (modelData.y - arr.minY) * area.sc
+                        width: modelData.w * area.sc - 4; height: modelData.h * area.sc - 4
+                        radius: 6
+                        color: arr.selected === modelData.name ? theme.accent : theme.control
+                        border.color: arr.selected === modelData.name ? theme.accent : theme.controlBorder
+                        border.width: 2
+                        z: drag.drag.active ? 2 : 1
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Display " + num + ", " + modelData.name
+                        Txt {
+                            anchors.centerIn: parent
+                            text: tile.num; font.pixelSize: Math.max(18, Math.min(parent.height * 0.4, 44)); font.weight: Font.DemiBold
+                            color: arr.selected === modelData.name ? theme.accentText : theme.text
+                        }
+                        Txt {
+                            anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 4 }
+                            text: modelData.name; font.pixelSize: 11
+                            color: arr.selected === modelData.name ? theme.accentText : theme.textSecondary
+                        }
+                        MouseArea {
+                            id: drag
+                            anchors.fill: parent
+                            cursorShape: p.outputs.length > 1 ? Qt.OpenHandCursor : Qt.ArrowCursor
+                            drag.target: p.outputs.length > 1 ? tile : null
+                            drag.threshold: 4
+                            onPressed: arr.selected = tile.modelData.name
+                            onReleased: if (drag.drag.active || tile.x !== area.offX + (tile.modelData.x - arr.minX) * area.sc) {
+                                const lx = (tile.x - area.offX) / area.sc + arr.minX, ly = (tile.y - area.offY) / area.sc + arr.minY
+                                arr.rects = p.snap(arr.rects, tile.index, lx, ly)     // rebuilds the tiles at their snapped places
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                FButton {
+                    text: "Identify"
+                    onClicked: identify.show(p.outputs.map(o => ({ screen: o.name, label: String(p.numbered.indexOf(o.name) + 1) })))
+                }
+                Item { Layout.fillWidth: true }
+                FButton { visible: arr.dirty; text: "Cancel"; onClicked: arr.reset() }
+                FButton { visible: arr.dirty; text: "Apply"; accent: true; onClicked: p.applyArrangement(arr.rects) }
+            }
+        }
+    }
+    SettingCard {
+        id: mainCard
+        readonly property var sel: p.outputs.find(o => o.name === arr.selected) || null
+        visible: desk.isKde && p.outputs.length > 1 && !!sel
+        requires: "kde"
+        icon: "monitor-symbolic"; title: "Make this my main display"
+        description: sel ? "Display " + (p.numbered.indexOf(sel.name) + 1) + " (" + sel.name + ") gets the taskbar and new windows first" : ""
+        Toggle {
+            accessibleName: "Make this my main display"
+            checked: !!mainCard.sel && mainCard.sel.priority === 1
+            enabled: !checked
+            onToggled: c => { if (c && mainCard.sel) sh.run("kscreen-doctor output." + mainCard.sel.name + ".priority.1", (o, code, err) => {
+                if (code !== 0) p.error = (err || o).trim() || "kscreen-doctor failed"
+                p.load()
+            }) }
+        }
+    }
+
+    SectionLabel { text: "Brightness & color" }
     Repeater {
         model: p.displays
         SettingCard {
