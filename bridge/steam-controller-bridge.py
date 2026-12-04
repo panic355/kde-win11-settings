@@ -11,7 +11,7 @@ removes the virtual pads), so Steam Input keeps working there without double inp
 No dependencies beyond Python's standard library and libSDL3.
 Status is written to $XDG_RUNTIME_DIR/kde-win11-settings/controller-bridge.json.
 """
-import ctypes, fcntl, json, os, signal, struct, sys, time
+import ctypes, errno, fcntl, json, os, signal, struct, sys, time
 
 # ---------------------------------------------------------------- uinput ----
 EV_SYN, EV_KEY, EV_ABS = 0x00, 0x01, 0x03
@@ -375,6 +375,20 @@ NAMES = {BTN_A: "A", BTN_B: "B", BTN_X: "X", BTN_Y: "Y", BTN_TL: "LB", BTN_TR: "
          BTN_START: "Menu", BTN_MODE: "Steam", BTN_THUMBL: "L3", BTN_THUMBR: "R3"}
 
 
+def uinput_problem():
+    """'' when virtual devices can be made; else why not. After a kernel update without a
+    restart the running kernel's modules are gone, so uinput can't be loaded."""
+    try:
+        os.close(os.open("/dev/uinput", os.O_RDWR | os.O_NONBLOCK))
+        return ""
+    except OSError as e:
+        if e.errno in (errno.EACCES, errno.EPERM):
+            return "no-access"
+        if e.errno == errno.ENODEV and not os.path.isdir("/usr/lib/modules/" + os.uname().release):
+            return "needs-reboot"
+        return "no-uinput"
+
+
 def write_status(state, pads):
     try:
         os.makedirs(STATUS_DIR, exist_ok=True)
@@ -557,6 +571,7 @@ class Bridge:
         self.event = ctypes.create_string_buffer(128)   # SDL_Event is a 128-byte union
         self.testing, self.last_flag_check, self.last_live = False, 0.0, 0.0
         self.cfg, self.cfg_mtime = load_config(), None
+        self.problem = ""            # uinput_problem(), logged once
         self.last_frame = time.monotonic()
 
     def start_sdl(self):
@@ -600,7 +615,10 @@ class Bridge:
             try:
                 self.pads[gid] = Pad(gp, name, path)
             except OSError as e:
-                log("can't create virtual devices for", name, ":", e)
+                problem = uinput_problem() or "error"
+                if problem != self.problem:      # once, not every 2 s
+                    log("can't create virtual devices for", name, ":", e, "(" + problem + ")")
+                    self.problem = problem
                 sdl.SDL_CloseGamepad(gp)
                 continue
             log("bridging", name)
@@ -614,10 +632,10 @@ class Bridge:
         pad.close()
         log("released", pad.name)
 
-    def check_files(self):
+    def check_files(self, force=False):
         """Every 0.5 s: has the config changed, and is the live test open?"""
         now = time.monotonic()
-        if now - self.last_flag_check < 0.5:
+        if now - self.last_flag_check < 0.5 and not force:
             return
         self.last_flag_check = now
         try:
@@ -740,15 +758,22 @@ class Bridge:
                 now = time.monotonic()
                 if now - last_check > 2:          # Steam check every 2 s
                     last_check = now
+                    self.check_files(force=True)  # settings may change while paused too
                     steam = steam_running()
                     if steam and self.sdl_up:
                         log("Steam started: stepping aside")
                         self.stop_sdl()
                     elif not steam and not self.sdl_up:
                         self.start_sdl()
+                    problem = uinput_problem()
+                    if problem != self.problem:
+                        if problem:
+                            log("can't make virtual devices:", problem)
+                        self.problem = problem
                     if self.sdl_up:
                         self.scan()
-                    status = ("paused-steam" if steam else "running", sorted(p.name for p in self.pads.values()))
+                    state = self.problem or ("paused-steam" if steam else "running")
+                    status = (state, sorted(p.name for p in self.pads.values()))
                     if status != last_status:
                         write_status(*status)
                         last_status = status

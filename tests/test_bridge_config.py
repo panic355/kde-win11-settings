@@ -38,5 +38,26 @@ with tempfile.TemporaryDirectory() as d:
         except Exception as e:
             fails += 1
             print("FAIL", name, repr(e))
+    # why virtual devices can't be made: after a kernel update (modules gone) vs not loaded vs no access
+    import errno
+    real_open, real_isdir = bridge.os.open, bridge.os.path.isdir
+    def fake_open(code):
+        def f(*a, **k):
+            raise OSError(code, os.strerror(code))
+        return f
+    extra = 0
+    for code, modules_there, want in ((errno.ENODEV, False, "needs-reboot"), (errno.ENODEV, True, "no-uinput"),
+                                      (errno.EACCES, True, "no-access"), (errno.ENOENT, True, "no-uinput")):
+        bridge.os.open = fake_open(code)
+        bridge.os.path.isdir = lambda p, m=modules_there: m
+        got = bridge.uinput_problem()
+        extra += 1
+        if got == want:
+            print("PASS uinput", errno.errorcode[code], "modules" if modules_there else "no modules", "->", got)
+        else:
+            fails += 1
+            print("FAIL uinput", errno.errorcode[code], "->", got, "want", want)
+    bridge.os.open, bridge.os.path.isdir = real_open, real_isdir
+    cases = dict(cases, **{"_uinput%d" % i: "" for i in range(extra)})
 print("Totals:", len(cases) - fails, "passed,", fails, "failed")
 sys.exit(1 if fails else 0)

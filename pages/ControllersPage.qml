@@ -184,10 +184,41 @@ Page {
         description: !p.installedBridge ? "Run install.sh again to add the bridge"
             : p.bridgeRunning ? "On · " + (p.bridge.controllers && p.bridge.controllers.length ? "mirroring " + p.bridge.controllers.join(", ") + " as an Xbox 360 pad" : "waiting for a Steam Controller")
             : p.bridgePaused ? "On · paused while Steam is open, so Steam Input handles the controller there"
+            : p.active === "active" && ["needs-reboot", "no-uinput", "no-access"].indexOf(p.bridge.state) >= 0 ? "On · but it can't make the virtual pad right now (see below)"
             : p.active === "failed" ? "Stopped with an error; turn it off and on, or check: journalctl --user -u " + p.unit
             : p.svcEnabled ? "Starting…"
             : "Lutris, Heroic, emulators and native games see a normal Xbox controller. Steps aside automatically while Steam runs."
         Toggle { accessibleName: "Use the Steam Controller in every game"; enabled: p.installedBridge; checked: p.svcEnabled; onToggled: c => p.setBridge(c) }
+    }
+    // the bridge can't make its virtual pad: say why and offer the fix
+    property bool confirmReboot: false
+    property string fixError: ""
+    InfoBar {
+        id: uinputBar
+        readonly property string st: p.active === "active" ? (p.bridge.state || "") : ""
+        visible: st === "needs-reboot" || st === "no-uinput" || st === "no-access"
+        severity: "warning"
+        title: st === "needs-reboot" ? "Restart to finish a kernel update" : st === "no-uinput" ? "The uinput module isn't loaded" : "No access to /dev/uinput"
+        message: p.fixError ? p.fixError
+               : st === "needs-reboot" ? (p.confirmReboot ? "Restart the computer now? Save your work in other apps first."
+                                                          : "The kernel was updated, so the running one can't load the module the controller needs (uinput) until you restart.")
+               : st === "no-uinput" ? "The controller needs it to show up as an Xbox pad. Loading it also makes it load at every start."
+               : "Install Steam's device rules (the steam-devices or steam package), then sign out and back in."
+        FButton {
+            visible: uinputBar.st === "needs-reboot"
+            accent: p.confirmReboot
+            text: p.confirmReboot ? "Restart" : "Restart now"
+            onClicked: p.confirmReboot ? sh.run("systemctl reboot", null) : p.confirmReboot = true
+        }
+        FButton { visible: uinputBar.st === "needs-reboot" && p.confirmReboot; text: "Cancel"; onClicked: p.confirmReboot = false }
+        FButton {
+            visible: uinputBar.st === "no-uinput"
+            text: "Load it"; accent: true
+            onClicked: sh.run(sh.agent + "pkexec sh -c 'modprobe uinput && echo uinput > /etc/modules-load.d/uinput.conf'", (o, code, err) => {
+                p.fixError = code === 0 ? "" : code === 126 || code === 127 ? "" : "Couldn't load it: " + ((err || o).trim() || "exit code " + code)
+                p.loadStatus()
+            })
+        }
     }
 
     ColumnLayout {
