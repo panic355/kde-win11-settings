@@ -5,11 +5,28 @@ import "../components"
 Page {
     id: p
     property string wallpaper: ""
+    // Hyprland window look: corners, spacing, animations (hypr.py look-get)
+    property var look: ({})
+    property string lookError: ""
+    readonly property var corners: [["Square", 0], ["Slightly rounded", 4], ["Rounded", 10], ["Very rounded", 16]]
+    readonly property var spacings: [["None", 0, 0], ["Compact", 2, 6], ["Comfortable", 5, 20], ["Spacious", 10, 32]]
+    function loadLook() {
+        if (desk.isHyprland) sh.run(desk.hyprHelper + " look-get", o => { try { look = JSON.parse(o) } catch (e) {} })
+    }
+    function setLook(o) {
+        lookError = ""
+        sh.run(desk.hyprHelper + " look " + sh.q(JSON.stringify(o)), (out, code, err) => {
+            if (code !== 0) lookError = (err || out).trim() || "exit code " + code
+            loadLook(); desk.refreshHypr()
+        })
+    }
+    Connections { target: desk; function onKindChanged() { p.loadLook() } }
     readonly property string videoPlugin: "org.kde.win11settings.video"
     readonly property string wpePlugin: "com.github.catsout.wallpaperEngineKde"
     // Preview of what the first monitor's desktop shows, whatever kind of wallpaper it is
     // (same lookup as the Background page; the read-only script only prints).
     Component.onCompleted: {
+        loadLook()
         const script = "var ds = desktopsForActivity(currentActivity()); var d = null;"
             + "for (var i = 0; i < ds.length; i++) { if (ds[i].screen >= 0 && (!d || ds[i].screen < d.screen)) d = ds[i] }"
             + "function rd(plug, key) { d.currentConfigGroup = ['Wallpaper', plug, 'General']; return d.readConfig(key) || '' }"
@@ -50,6 +67,37 @@ Page {
     SettingCard { requires: "kde"; icon: "system-lock-screen-symbolic"; title: "Lock screen"; description: "Lock screen image, timeout"; external: true; clickable: true; onClicked: sh.kcm("kcm_screenlocker") }
     SettingCard { requires: "kde"; icon: "font-symbolic"; title: "Fonts"; description: "Install, manage, font sizes"; external: true; clickable: true; onClicked: sh.kcm("kcm_fonts") }
     SettingCard { requires: "kde"; icon: "start-here-kde-symbolic"; title: "Taskbar & panels"; description: "Enter edit mode to change panels and widgets"; external: true; clickable: true; onClicked: sh.run("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.editMode true", null) }
+    HyprConfigBar {}
+    InfoBar { visible: p.lookError !== ""; severity: "error"; title: "Couldn't change the window look"; message: p.lookError }
+    ExpanderCard {
+        requires: "hyprland"; visible: desk.isHyprland
+        icon: "window-symbolic"; title: "Window look"
+        description: "Corners, space between windows, animations"
+        SettingCard {
+            indent: true; title: "Window corners"
+            FCombo {
+                model: p.corners.map(c => c[0])
+                currentIndex: { const r = p.look.rounding || 0; let best = 0; p.corners.forEach((c, i) => { if (Math.abs(c[1] - r) < Math.abs(p.corners[best][1] - r)) best = i }); return best }
+                onActivated: i => p.setLook({ decoration: { rounding: p.corners[i][1] } })
+            }
+        }
+        SettingCard {
+            indent: true; title: "Space between windows"
+            FCombo {
+                model: p.spacings.map(s => s[0])
+                currentIndex: { const g = p.look.gapsOut || 0; let best = 0; p.spacings.forEach((s, i) => { if (Math.abs(s[2] - g) < Math.abs(p.spacings[best][2] - g)) best = i }); return best }
+                onActivated: i => p.setLook({ general: { gaps_in: p.spacings[i][1], gaps_out: p.spacings[i][2] } })
+            }
+        }
+        SettingCard {
+            indent: true; title: "Animation effects"; description: "Windows and workspaces slide and fade"
+            Toggle {
+                accessibleName: "Animation effects"
+                checked: p.look.animations !== false
+                onToggled: c => p.setLook({ animations: { enabled: c } })
+            }
+        }
+    }
     SettingCard { requires: "kde"; icon: "kstars_stars-symbolic"; title: "Desktop effects"; description: "Blur, wobbly windows, animations"; external: true; clickable: true; onClicked: sh.kcm("kcm_kwin_effects") }
     SettingCard { requires: "kde"; icon: "window-symbolic"; title: "Window decorations"; description: "Title bar theme and buttons"; external: true; clickable: true; onClicked: sh.kcm("kcm_kwindecoration") }
 }

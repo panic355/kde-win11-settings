@@ -17,6 +17,9 @@ loads our file (the app only runs that when you press the button for it).
   hypr.py smarttab on|off                         Super taps hide/restore a fullscreen game (super-tap.py)
   hypr.py smarttab-fallback KIND VALUE            what Super does otherwise: exec CMD | dispatch LUA | none -
   hypr.py include
+  hypr.py look-get | look JSON | look-reset general.col.active_border   window look (gaps, corners, blur…)
+  hypr.py cursor THEME SIZE
+  hypr.py notifications-start swaync              start it now and at login (for Do not disturb)
 Keyboard and mouse options (input.py uses set_input) are kept in the same state and file.
 """
 import fcntl, glob, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
@@ -105,6 +108,8 @@ def to_lua(v):
         return repr(v)
     if isinstance(v, dict):
         return "{ " + ", ".join("%s = %s" % (k, to_lua(x)) for k, x in sorted(v.items())) + " }"
+    if isinstance(v, (list, tuple)):
+        return "{ " + ", ".join(to_lua(x) for x in v) + " }"
     return lua_str(v)
 
 
@@ -164,6 +169,113 @@ def set_input(opts):
     save_state(st)
 
 
+# ---- window look (Personalization) ---------------------------------------------------------------
+COLOR = r"rgba?\([0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\)"
+LOOK_KEYS = {("general", "gaps_in"): int, ("general", "gaps_out"): int, ("general", "col", "active_border"): "color",
+             ("decoration", "rounding"): int, ("decoration", "blur", "enabled"): bool, ("animations", "enabled"): bool}
+# Hyprland's own defaults, for turning one of ours off when your config doesn't load our file
+LOOK_DEFAULTS = {("general", "col", "active_border"): {"colors": ["rgba(33ccffee)", "rgba(00ff99ee)"], "angle": 45}}
+
+
+def flatten(d, path=()):
+    for k, v in d.items():
+        if isinstance(v, dict):
+            yield from flatten(v, path + (k,))
+        else:
+            yield path + (k,), v
+
+
+def nest(pairs):
+    out = {}
+    for path, v in pairs:
+        d = out
+        for k in path[:-1]:
+            d = d.setdefault(k, {})
+        d[path[-1]] = v
+    return out
+
+
+def check_look(opts):
+    for path, v in flatten(opts):
+        t = LOOK_KEYS.get(path)
+        if t is None:
+            raise ValueError("unknown option: " + ".".join(path))
+        if t == "color":
+            if not (isinstance(v, str) and re.fullmatch(COLOR, v)):
+                raise ValueError("colors look like rgb(0078d4)")
+        elif t is bool and not isinstance(v, bool) or t is int and (isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 100):
+            raise ValueError("wrong value for " + ".".join(path))
+
+
+def set_look(opts):
+    check_look(opts)
+    if flavour() != "lua":
+        raise RuntimeError("needs Hyprland 0.55 or newer (Lua config)")
+    hyprctl("eval", "hl.config(%s)" % to_lua(opts), check=True)
+    st = load_state()
+    st["look"] = nest(list(flatten(st.get("look", {}))) + list(flatten(opts)))
+    save_state(st)
+
+
+def reset_look(dotted):
+    """Stop setting one option: your config's value comes back (Hyprland's default if your config
+    doesn't load our file, since then we can't reload it)."""
+    path = tuple(dotted.split("."))
+    if path not in LOOK_KEYS:
+        raise ValueError("unknown option: " + dotted)
+    st = load_state()
+    st["look"] = nest([(p, v) for p, v in flatten(st.get("look", {})) if p != path])
+    save_state(st)
+    if included():
+        hyprctl("reload", "config-only", check=True)
+    elif path in LOOK_DEFAULTS:
+        hyprctl("eval", "hl.config(%s)" % to_lua(nest([(path, LOOK_DEFAULTS[path])])), check=True)
+
+
+def look():
+    def opt(name):
+        try:
+            o = json.loads(hyprctl("getoption", name, "-j"))
+        except ValueError:
+            return None
+        return next((o[k] for k in ("int", "bool", "float", "css", "gradient", "str") if k in o), None)
+    first = lambda css: int(str(css or "0").split()[0])
+    saved = dict(flatten(load_state().get("look", {})))
+    return {"gapsIn": first(opt("general:gaps_in")), "gapsOut": first(opt("general:gaps_out")),
+            "rounding": opt("decoration:rounding") or 0, "blur": bool(opt("decoration:blur:enabled")),
+            "animations": bool(opt("animations:enabled")), "activeBorder": opt("general:col.active_border") or "",
+            "accentBorder": saved.get(("general", "col", "active_border"), "")}
+
+
+# ---- cursor ----------------------------------------------------------------------------------------
+def set_cursor(theme, size):
+    size = int(size)
+    if not (8 <= size <= 256) or not re.fullmatch(r"[A-Za-z0-9_.+ -]+", theme):
+        raise ValueError("bad cursor theme or size")
+    hyprctl("setcursor", theme, str(size), check=True)     # also syncs gsettings (cursor:sync_gsettings_theme)
+    st = load_state()
+    st["cursor"] = {"theme": theme, "size": size}
+    save_state(st)
+
+
+def cursor_lines(st):
+    c = st.get("cursor")
+    if not c:
+        return []
+    return ["hl.env(%s, %s)" % (lua_str(k), lua_str(v)) for k, v in
+            (("XCURSOR_THEME", c["theme"]), ("XCURSOR_SIZE", c["size"]), ("HYPRCURSOR_THEME", c["theme"]), ("HYPRCURSOR_SIZE", c["size"]))]
+
+
+# ---- notification app (for Do not disturb) ------------------------------------------------------------
+def notifications_start(name):
+    if name != "swaync":
+        raise ValueError("only swaync can be started from here")
+    ensure_running("swaync")
+    st = load_state()
+    st["notifications"] = {"daemon": name}
+    save_state(st)
+
+
 def smart_lines(st):
     """Lua lines binding Super (alone, on release) to super-tap.py, replacing any other such bind."""
     if not st.get("smartTab", {}).get("enabled"):
@@ -179,6 +291,8 @@ def write_managed(st):
     starts = []
     if st.get("wallpapers"):
         starts.append("pgrep -x hyprpaper >/dev/null || hyprpaper")
+    if st.get("notifications", {}).get("daemon") == "swaync":
+        starts.append("pgrep -x swaync >/dev/null || swaync")
     nl = st.get("nightlight", {})
     if nl.get("on"):
         starts.append("pgrep -x hyprsunset >/dev/null || hyprsunset -t %d" % int(nl.get("temp", 4500)))
@@ -192,8 +306,11 @@ def write_managed(st):
             lines.append('hl.on("hyprland.start", function ()')
             lines += ["    hl.exec_cmd(%s)" % lua_str(c) for c in starts]
             lines.append("end)")
+        lines += cursor_lines(st)
         if st.get("input"):
             lines.append("hl.config({ input = %s })" % to_lua(st["input"]))
+        if st.get("look"):
+            lines.append("hl.config(%s)" % to_lua(st["look"]))
         lines += smart_lines(st)
     else:
         lines.append("# Written by Settings (Fluent): changes made in the app replace this file.")
@@ -409,6 +526,11 @@ def guess_fallback():
     return {"kind": "none", "value": "", "preset": "none"}
 
 
+def included():
+    main = main_config()
+    return os.path.exists(main) and "kde-win11-settings" in open(main, errors="replace").read()
+
+
 def live_reload(lines_if_not_included):
     """Apply our file now: reload the config if it loads our file, else run the lines directly."""
     main = main_config()
@@ -455,7 +577,8 @@ def state():
     st = load_state()
     return {"flavour": flavour(), "main": main, "managed": managed(), "included": inc,
             "hasSaved": bool(st.get("monitors") or st.get("wallpapers") or st.get("nightlight", {}).get("on")
-                             or st.get("smartTab", {}).get("enabled") or st.get("input")),
+                             or st.get("smartTab", {}).get("enabled") or st.get("input") or st.get("look")
+                             or st.get("cursor") or st.get("notifications")),
             "hyprpaper": {"installed": bool(shutil.which("hyprpaper")), "running": running("hyprpaper")},
             "hyprsunset": {"installed": bool(shutil.which("hyprsunset")), "running": running("hyprsunset")},
             "nightlight": st.get("nightlight", {"on": False, "temp": 4500}),
@@ -496,7 +619,7 @@ class Lock:
 
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
-    if cmd in ("state", "monitors", "wallpapers"):
+    if cmd in ("state", "monitors", "wallpapers", "look-get"):
         return run(argv)
     with Lock():
         return run(argv)
@@ -528,6 +651,19 @@ def run(argv):
             smarttab_fallback(argv[2], argv[3], argv[4] if len(argv) == 5 else "custom")
         elif cmd == "include":
             include()
+        elif cmd == "look-get":
+            print(json.dumps(look()))
+        elif cmd == "look" and len(argv) == 3:
+            o = json.loads(argv[2])
+            if not isinstance(o, dict):
+                raise ValueError("options must be a JSON object")
+            set_look(o)
+        elif cmd == "look-reset" and len(argv) == 3:
+            reset_look(argv[2])
+        elif cmd == "cursor" and len(argv) == 4:
+            set_cursor(argv[2], argv[3])
+        elif cmd == "notifications-start" and len(argv) == 3:
+            notifications_start(argv[2])
         else:
             print(__doc__, file=sys.stderr)
             return 2

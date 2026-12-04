@@ -6,13 +6,16 @@ import "../components"
 
 Page {
     id: p
-    requires: "kde"         // all of it is KDE Plasma configuration
+    // global themes are Plasma's; icons and the cursor also work on Hyprland (Qt apps read
+    // kdeglobals/kcminputrc, GTK apps gsettings, Hyprland its own cursor)
     property var lafs: []        // { id, name, preview }
     property var icons: []       // { id, name }
     property var cursors: []     // { id, name }
     property string curLaf: ""
     property string curIcon: ""
     property string curCursor: ""
+    property int cursorSize: 24
+    readonly property var cursorSizes: [24, 32, 36, 48, 64, 96]
     readonly property var curLafEntry: lafs.find(l => l.id === curLaf) || null
 
     function load() {
@@ -55,7 +58,22 @@ Page {
             })
         })
         sh.readConfig("kcminputrc", "Mouse", "cursorTheme", "breeze_cursors", v => curCursor = v)
+        sh.readConfig("kcminputrc", "Mouse", "cursorSize", "24", v => cursorSize = +v || 24)
     }
+    // the cursor everywhere: Plasma's config (Qt/KDE apps); on Hyprland also Hyprland itself,
+    // which passes it on to GTK apps (gsettings) and to apps started later (XCURSOR_*)
+    function applyCursor(id, size) {
+        curCursor = id; cursorSize = size
+        cursorError = ""
+        sh.run("plasma-apply-cursortheme --size " + size + " " + sh.q(id), () => {
+            if (desk.isHyprland)
+                sh.run(desk.hyprHelper + " cursor " + sh.q(id) + " " + size, (o, code, err) => {
+                    if (code !== 0) cursorError = (err || o).trim() || "exit code " + code
+                    desk.refreshHypr()
+                })
+        })
+    }
+    property string cursorError: ""
     Component.onCompleted: load()
 
     function applyLaf(l) {
@@ -65,13 +83,22 @@ Page {
     }
 
     // ---- current theme + preview grid (Win11 "Themes") ----
+    InfoBar {
+        visible: !desk.supports("kde")
+        title: "Global themes are part of KDE Plasma"
+        message: "You're using " + desk.name + ", so only the icons and the mouse cursor can be changed here."
+    }
+    HyprConfigBar {}
+    InfoBar { visible: p.cursorError !== ""; severity: "error"; title: "Couldn't change the cursor"; message: p.cursorError }
     HeroCard {
+        visible: desk.supports("kde")
         icon: "preferences-desktop-theme-global-symbolic"
         title: p.curLafEntry ? p.curLafEntry.name : (p.curLaf || "Global theme")
         subtitle: "Current theme · a global theme sets colors, Plasma style, icons, cursor and splash screen at once"
     }
-    SectionLabel { text: "Change theme" }
+    SectionLabel { text: "Change theme"; visible: desk.supports("kde") }
     Rectangle {
+        visible: desk.supports("kde")
         Layout.fillWidth: true; implicitHeight: grid.implicitHeight + 36
         radius: theme.radius; color: theme.card; border.color: theme.cardBorder
         Flow {
@@ -128,7 +155,7 @@ Page {
             }
         }
     }
-    SettingCard { requires: "kde"; icon: "get-hot-new-stuff-symbolic"; title: "Get more themes"; description: "Browse the KDE Store"; external: true; clickable: true; onClicked: sh.launchFirst(["knewstuff-dialog6 lookandfeel.knsrc", "systemsettings kcm_lookandfeel"]) }
+    SettingCard { visible: desk.supports("kde"); requires: "kde"; icon: "get-hot-new-stuff-symbolic"; title: "Get more themes"; description: "Browse the KDE Store"; external: true; clickable: true; onClicked: sh.launchFirst(["knewstuff-dialog6 lookandfeel.knsrc", "systemsettings kcm_lookandfeel"]) }
 
     SectionLabel { text: "Theme parts" }
     SettingCard {
@@ -136,7 +163,12 @@ Page {
         FCombo {
             model: p.icons; textRole: "name"
             currentIndex: p.icons.findIndex(x => x.id === p.curIcon)
-            onActivated: i => { p.curIcon = p.icons[i].id; sh.run("/usr/lib/plasma-changeicons " + sh.q(p.icons[i].id), null) }
+            onActivated: i => {
+                p.curIcon = p.icons[i].id
+                sh.run("/usr/lib/plasma-changeicons " + sh.q(p.icons[i].id), null)
+                // outside Plasma nothing passes it on to GTK apps
+                if (!desk.isKde) sh.run("gsettings set org.gnome.desktop.interface icon-theme " + sh.q(p.icons[i].id), null)
+            }
         }
     }
     SettingCard {
@@ -144,7 +176,15 @@ Page {
         FCombo {
             model: p.cursors; textRole: "name"
             currentIndex: p.cursors.findIndex(x => x.id === p.curCursor)
-            onActivated: i => { p.curCursor = p.cursors[i].id; sh.run("plasma-apply-cursortheme " + sh.q(p.cursors[i].id), null) }
+            onActivated: i => p.applyCursor(p.cursors[i].id, p.cursorSize)
+        }
+    }
+    SettingCard {
+        icon: "zoom-in-symbolic"; title: "Cursor size"
+        FCombo {
+            model: p.cursorSizes.map(s => s + (s === 24 ? " (default)" : ""))
+            currentIndex: Math.max(0, p.cursorSizes.indexOf(p.cursorSize))
+            onActivated: i => p.applyCursor(p.curCursor, p.cursorSizes[i])
         }
     }
     SettingCard { requires: "kde"; icon: "plasma-symbolic"; title: "Plasma style"; description: "Panels and widgets appearance"; external: true; clickable: true; onClicked: sh.kcm("kcm_desktoptheme") }

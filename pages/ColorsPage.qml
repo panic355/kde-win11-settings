@@ -4,7 +4,8 @@ import "../components"
 
 Page {
     id: p
-    requires: "kde"         // all of it is KDE Plasma configuration
+    // Plasma's color schemes also color Qt apps on Hyprland (they read kdeglobals); GTK apps follow
+    // gsettings, which Plasma keeps in sync by itself but nothing does on Hyprland
     property var schemes: []
     property string scheme: ""
     property string accent: ""
@@ -15,6 +16,41 @@ Page {
                                     "#0078d4","#0063b1","#8e8cd8","#6b69d6","#8764b8","#744da9","#b146c2","#881798",
                                     "#0099bc","#2d7d9a","#00b7c3","#038387","#00b294","#018574","#00cc6a","#10893e",
                                     "#7a7574","#5d5a58","#68768a","#515c6b","#567c73","#486860","#498205","#107c10"]
+    property var look: ({})          // Hyprland: hypr.py look-get
+    property bool blurKde: true
+    property string lookError: ""
+    readonly property string accentHex: String(p.accent || theme.systemAccent).slice(0, 7)
+    function loadLook() {
+        if (desk.isHyprland) sh.run(desk.hyprHelper + " look-get", o => { try { look = JSON.parse(o) } catch (e) {} })
+    }
+    function hyprLook(args) {
+        lookError = ""
+        sh.run(desk.hyprHelper + " " + args, (o, code, err) => {
+            if (code !== 0) lookError = (err || o).trim() || "exit code " + code
+            loadLook(); desk.refreshHypr()
+        })
+    }
+    function borderColor(hex) { return { general: { col: { active_border: "rgb(" + hex.replace("#", "") + ")" } } } }
+    function setTransparency(on) {
+        if (desk.isHyprland) hyprLook("look " + sh.q(JSON.stringify({ decoration: { blur: { enabled: on } } })))
+        else {
+            blurKde = on
+            sh.run("kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled " + on
+                 + "; qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects." + (on ? "loadEffect" : "unloadEffect") + " blur", null)
+        }
+    }
+    // light/dark for GTK apps too when Plasma isn't there to pass it on
+    function applyScheme(s) {
+        sh.run("plasma-apply-colorscheme " + sh.q(s), () => p.load())
+        p.scheme = s; theme.dark = p.isDarkScheme(s)
+        if (!desk.isKde && desk.kind !== "") {
+            const dark = p.isDarkScheme(s)
+            sh.run("gsettings set org.gnome.desktop.interface color-scheme " + (dark ? "prefer-dark" : "default")
+                 + "; if [ -d /usr/share/themes/Breeze ]; then t=Breeze; else t=Adwaita; fi"
+                 + "; gsettings set org.gnome.desktop.interface gtk-theme \"$t" + (dark ? "-dark" : "") + "\"", null)
+        }
+    }
+    Connections { target: desk; function onKindChanged() { p.loadLook() } }
     function load() {
         // The tool's output is translated (" * BreezeDark (nuværende farvetema)"), so ask for
         // the untranslated text and drop any trailing "(…)" note.
@@ -27,21 +63,24 @@ Page {
             accent = m.length >= 3 ? "#" + m.slice(0, 3).map(x => x.toString(16).padStart(2, "0")).join("") : ""
         })
         sh.readConfig("kdeglobals", "General", "accentColorFromWallpaper", "false", v => fromWallpaper = v === "true")
+        sh.readConfig("kwinrc", "Plugins", "blurEnabled", "true", v => blurKde = v === "true")
+        loadLook()
     }
     Component.onCompleted: load()
+
+    HyprConfigBar {}
+    InfoBar { visible: p.lookError !== ""; severity: "error"; title: "Couldn't change that"; message: p.lookError }
     function isDarkScheme(s) { return /dark/i.test(s) }
 
     SettingCard {
         icon: "lighttable-symbolic"; title: "Choose your mode"
-        description: "Change the colors that appear in KDE and your apps"
+        description: desk.isKde || desk.kind === "" ? "Change the colors that appear in KDE and your apps" : "Change the colors of your apps"
         FCombo {
             model: ["Light", "Dark", "Custom"]
             currentIndex: p.scheme === "BreezeLight" ? 0 : p.scheme === "BreezeDark" ? 1 : 2
             onActivated: i => {
                 if (i === 2) { schemeExp.expanded = true; return }
-                const s = i === 0 ? "BreezeLight" : "BreezeDark"
-                sh.run("plasma-apply-colorscheme " + s, () => p.load())
-                p.scheme = s; theme.dark = i === 1
+                p.applyScheme(i === 0 ? "BreezeLight" : "BreezeDark")
             }
         }
     }
@@ -54,11 +93,12 @@ Page {
                 indent: true; clickable: true; chevron: false
                 title: modelData
                 Txt { visible: modelData === p.scheme; text: "✓"; color: theme.accent; font.pixelSize: 16 }
-                onClicked: { sh.run("plasma-apply-colorscheme " + sh.q(modelData), () => p.load()); p.scheme = modelData; theme.dark = p.isDarkScheme(modelData) }
+                onClicked: p.applyScheme(modelData)
             }
         }
     }
     SettingCard {
+        requires: "kde"
         icon: "folder-pictures-symbolic"; title: "Accent color from wallpaper"
         description: "Pick an accent color automatically from your background"
         Toggle {
@@ -67,7 +107,9 @@ Page {
         }
     }
     ExpanderCard {
-        icon: "color-picker-symbolic"; title: "Accent color"; expanded: !p.fromWallpaper; enabled: !p.fromWallpaper; opacity: enabled ? 1 : 0.5
+        icon: "color-picker-symbolic"; title: "Accent color"
+        readonly property bool fromWp: p.fromWallpaper && desk.supports("kde")
+        expanded: !fromWp; enabled: !fromWp; opacity: enabled ? 1 : 0.5
         header: Rectangle { width: 24; height: 24; radius: 4; color: p.accent || theme.systemAccent }
         ColumnLayout {
             Layout.margins: 18; Layout.leftMargin: 58; spacing: 10
@@ -84,6 +126,7 @@ Page {
                             p.accent = modelData
                             theme.accentOverride = modelData
                             sh.run("plasma-apply-colorscheme --accent-color " + sh.q(modelData), null)
+                            if (desk.isHyprland && p.look.accentBorder) p.hyprLook("look " + sh.q(JSON.stringify(p.borderColor(modelData))))
                         }
                     }
                 }
@@ -94,7 +137,26 @@ Page {
             FButton { text: "Reset"; onClicked: { sh.run("kwriteconfig6 --file kdeglobals --group General --key AccentColor --delete; plasma-apply-colorscheme " + sh.q(p.scheme === "BreezeDark" ? "BreezeLight" : "BreezeDark") + " && plasma-apply-colorscheme " + sh.q(p.scheme), () => p.load()); theme.accentOverride = "transparent" } }
         }
     }
-    SettingCard { requires: "kde"; icon: "window-symbolic"; title: "Show accent color on title bars"; description: "Use the accent color on window title bars and borders"; external: true; clickable: true; onClicked: sh.kcm("kcm_colors") }
+    SettingCard { visible: !desk.isHyprland; requires: "kde"; icon: "window-symbolic"; title: "Show accent color on title bars"; description: "Use the accent color on window title bars and borders"; external: true; clickable: true; onClicked: sh.kcm("kcm_colors") }
+    SettingCard {
+        visible: desk.isHyprland
+        requires: "hyprland"; icon: "window-symbolic"; title: "Show accent color on window borders"
+        description: "The focused window's border uses your accent color instead of the colors in your Hyprland config"
+        Toggle {
+            accessibleName: "Show accent color on window borders"
+            checked: !!p.look.accentBorder
+            onToggled: c => p.hyprLook(c ? "look " + sh.q(JSON.stringify(p.borderColor(p.accentHex))) : "look-reset general.col.active_border")
+        }
+    }
+    SettingCard {
+        requires: "kde,hyprland"; icon: "blurfx"; iconFallback: "kstars_stars-symbolic"; title: "Transparency effects"
+        description: "Blur behind see-through windows and panels"
+        Toggle {
+            accessibleName: "Transparency effects"
+            checked: desk.isHyprland ? p.look.blur !== false : p.blurKde
+            onToggled: c => p.setTransparency(c)
+        }
+    }
 
     SectionLabel { text: "Related settings" }
     SettingCard { icon: "preferences-desktop-theme-global-symbolic"; title: "Themes"; description: "Global theme, icons, mouse cursor"; clickable: true; onClicked: app.go("themes") }

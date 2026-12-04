@@ -40,6 +40,7 @@ optdepends=(
   'pciutils: graphics card on the About page (lspci)'
   'hyprpaper: backgrounds on Hyprland'
   'hyprsunset: night light on Hyprland'
+  'swaync: notifications and do not disturb on Hyprland'
   'plasma-integration: KDE icons, colors and fonts when running outside Plasma (Hyprland)'
 )
 conflicts=('kde-win11-settings-git')
