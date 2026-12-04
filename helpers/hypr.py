@@ -178,7 +178,8 @@ def set_input(opts):
 COLOR = r"rgba?\([0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\)"
 LOOK_KEYS = {("general", "gaps_in"): int, ("general", "gaps_out"): int, ("general", "col", "active_border"): "color",
              ("decoration", "rounding"): int, ("decoration", "blur", "enabled"): bool, ("animations", "enabled"): bool,
-             ("general", "layout"): ("dwindle", "master", "scrolling"), ("input", "follow_mouse"): int}
+             ("general", "layout"): ("dwindle", "master", "scrolling"), ("input", "follow_mouse"): int,
+             ("cursor", "zoom_factor"): float}
 # Hyprland's own defaults, for turning one of ours off when your config doesn't load our file
 LOOK_DEFAULTS = {("general", "col", "active_border"): {"colors": ["rgba(33ccffee)", "rgba(00ff99ee)"], "angle": 45}}
 
@@ -206,7 +207,10 @@ def check_look(opts):
         t = LOOK_KEYS.get(path)
         if t is None:
             raise ValueError("unknown option: " + ".".join(path))
-        if isinstance(t, tuple):
+        if t is float:
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 1 <= v <= 10:
+                raise ValueError("wrong value for " + ".".join(path))
+        elif isinstance(t, tuple):
             if v not in t:
                 raise ValueError(".".join(path) + " must be one of " + ", ".join(t))
         elif t == "color":
@@ -254,7 +258,8 @@ def look():
             "rounding": opt("decoration:rounding") or 0, "blur": bool(opt("decoration:blur:enabled")),
             "animations": bool(opt("animations:enabled")), "activeBorder": opt("general:col.active_border") or "",
             "accentBorder": saved.get(("general", "col", "active_border"), ""),
-            "layout": opt("general:layout") or "dwindle", "followMouse": opt("input:follow_mouse")}
+            "layout": opt("general:layout") or "dwindle", "followMouse": opt("input:follow_mouse"),
+            "zoom": float(opt("cursor:zoom_factor") or 1)}
 
 
 # ---- cursor ----------------------------------------------------------------------------------------

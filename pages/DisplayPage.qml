@@ -266,7 +266,18 @@ Page {
         property var rects: []          // { name, x, y, w, h } logical; edited copy of the outputs
         property string selected: ""
         readonly property bool dirty: rects.some(r => { const o = p.outputs.find(x => x.name === r.name); return o && (o.pos.x !== r.x || o.pos.y !== r.y) })
-        function reset() { rects = p.outputs.map(o => Object.assign({ name: o.name, x: o.pos.x, y: o.pos.y }, p.logicalOf(o))) }
+        function reset() {
+            rects = p.outputs.map(o => Object.assign({ name: o.name, x: o.pos.x, y: o.pos.y }, p.logicalOf(o)))
+            // like Windows: one display is always selected, and its settings are the ones shown
+            if (!p.outputs.some(o => o.name === selected)) selected = p.numbered[0] || ""
+        }
+        function focusSelected() {
+            for (let i = 0; i < tiles.count; i++) { const t = tiles.itemAt(i); if (t && t.modelData.name === selected) t.forceActiveFocus() }
+        }
+        function step(d) {
+            const i = p.numbered.indexOf(selected)
+            selected = p.numbered[Math.max(0, Math.min(p.numbered.length - 1, i + d))] || selected
+        }
         Connections { target: p; function onOutputsChanged() { arr.reset() } }
         readonly property real minX: rects.length ? Math.min(...rects.map(r => r.x)) : 0
         readonly property real minY: rects.length ? Math.min(...rects.map(r => r.y)) : 0
@@ -290,6 +301,7 @@ Page {
                 readonly property real offX: (width - arr.spanW * sc) / 2
                 readonly property real offY: (height - arr.spanH * sc) / 2
                 Repeater {
+                    id: tiles
                     model: arr.rects
                     Rectangle {
                         id: tile
@@ -305,7 +317,15 @@ Page {
                         border.width: 2
                         z: drag.drag.active ? 2 : 1
                         Accessible.role: Accessible.Button
-                        Accessible.name: "Display " + num + ", " + modelData.name
+                        Accessible.name: "Display " + num + ", " + modelData.name + (arr.selected === modelData.name ? ", selected" : "")
+                        Accessible.onPressAction: arr.selected = modelData.name
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: arr.selected = modelData.name
+                        Keys.onSpacePressed: arr.selected = modelData.name
+                        Keys.onLeftPressed: { arr.step(-1); arr.focusSelected() }
+                        Keys.onRightPressed: { arr.step(1); arr.focusSelected() }
+                        onActiveFocusChanged: if (activeFocus) arr.selected = modelData.name
+                        FocusRing { visible: tile.activeFocus }
                         Txt {
                             anchors.centerIn: parent
                             text: tile.num; font.pixelSize: Math.max(18, Math.min(parent.height * 0.4, 44)); font.weight: Font.DemiBold
@@ -372,7 +392,7 @@ Page {
         SettingCard {
             icon: "brightness-high-symbolic"
             title: p.displays.length > 1 ? "Brightness — " + modelData.label : "Brightness"
-            description: "Adjust the brightness of the built-in display or DDC/CI monitor"
+            description: modelData.bus ? "External monitor, set over DDC/CI" : "Adjust the brightness of the built-in display or DDC/CI monitor"
             FSlider {
                 implicitWidth: 240
                 from: 0; to: modelData.max; stepSize: modelData.max / 100
@@ -444,6 +464,7 @@ Page {
         model: p.outputs
         ColumnLayout {
             id: oc
+            visible: p.outputs.length < 2 || modelData.name === arr.selected
             Layout.fillWidth: true
             spacing: 4
             readonly property var o: modelData

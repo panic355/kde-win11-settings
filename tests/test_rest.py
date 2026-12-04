@@ -232,5 +232,35 @@ with tempfile.TemporaryDirectory() as t:
         {"group": "KWin", "name": "Toggle Overview", "keys": "Super+W"},
         {"group": "KWin", "name": "Toggle Overview", "keys": "Super+Tab"}])
 
+# Hyprland shortcuts named from ii-style config: variables, multi-line binds, described twins
+with tempfile.TemporaryDirectory() as t:
+    os.makedirs(os.path.join(t, "hypr", "hyprland"))
+    open(os.path.join(t, "hypr", "hyprland", "keybinds.lua"), "w").write(
+        'local qsIpcCall = "qs -c $qsConfig ipc call"\n'
+        'local searchToggle = hl.dsp.exec_cmd(qsIpcCall .. " search toggle || pkill fuzzel || fuzzel")\n'
+        'hl.bind("SUPER + SUPER_L", searchToggle,\n    { release = true, description = "Shell: Toggle search" })\n'
+        'hl.bind("SUPER + SUPER_R", searchToggle, { release = true })\n'
+        'hl.bind("CTRL + ALT + Delete", hl.dsp.global("quickshell:sessionToggle"), { description = "Shell: Toggle session menu" })\n'
+        'hl.bind("CTRL + ALT + Delete", hl.dsp.exec_cmd("qs -c ii ipc call TEST_ALIVE || wlogout"))\n'
+        'hl.bind("SUPER + E", hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/files.sh --new"))  -- a comment, with (parens)\n')
+    i = load("input", t)
+    hypr = i.hypr()
+    binds = [{"modmask": 64, "key": "SUPER_L", "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "1", "description": "Shell: Toggle search"},
+             {"modmask": 64, "key": "SUPER_R", "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "2", "description": ""},
+             {"modmask": 12, "key": "Delete", "dispatcher": "HL.Dispatcher(global)", "arg": "3", "description": "Shell: Toggle session menu"},
+             {"modmask": 12, "key": "Delete", "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "4", "description": ""},
+             {"modmask": 64, "key": "E", "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "5", "description": ""},
+             {"modmask": 64, "key": "code:12", "dispatcher": "function: 0x1", "arg": "6", "description": ""},
+             {"modmask": 64, "key": "F4", "dispatcher": "function: 0x2", "arg": "7", "description": ""}]
+    hypr.hyprctl = lambda *a, **k: json.dumps(binds)
+    i.hypr = lambda: hypr
+    rows = {(r["keys"], r["name"]) for r in i.hypr_shortcuts()}
+    check("shortcuts: described bind", ("Super (tap)", "Shell: Toggle search") in rows)
+    check("shortcuts: undescribed twin of a described key hidden", ("Ctrl + Alt + Delete", "Shell: Toggle session menu") in rows
+          and not any(k == "Ctrl + Alt + Delete" and n != "Shell: Toggle session menu" for k, n in rows))
+    check("shortcuts: command shown short, comment ignored", ("Super + E", "Run files.sh --new") in rows)
+    check("shortcuts: key-code workspace bind", ("Super + 3", "Go to workspace 3") in rows)
+    check("shortcuts: Lua function bind", ("Super + F4", "Custom action") in rows)
+
 print("%d failed" % fails)
 sys.exit(1 if fails else 0)

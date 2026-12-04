@@ -87,7 +87,7 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 1
-            Txt { text: card.title; Layout.fillWidth: true; visible: text !== "" }
+            Txt { text: card.title; Layout.fillWidth: true; Layout.minimumWidth: Math.min(implicitWidth, 120); visible: text !== ""; wrapMode: Text.Wrap }
             Txt {
                 text: card.available ? card.description : card.unavailableNote
                 visible: text !== ""
@@ -98,7 +98,10 @@ Rectangle {
                 maximumLineCount: card.descriptionLines
             }
         }
-        RowLayout { id: trail; spacing: 12; enabled: card.available }
+        RowLayout {
+            id: trail; spacing: 12; enabled: card.available
+            Layout.maximumWidth: Math.max(0, row.width - 200)     // the title always keeps some room
+        }
         K.Icon {
             visible: card.chevron || card.external
             source: card.external ? "window-new-symbolic" : "go-next-symbolic"
@@ -108,4 +111,12 @@ Rectangle {
         }
     }
     FocusRing { visible: card.activeFocus && card.clickable; anchors.margins: card.indent ? 2 : -3 }
+    // controls without their own screen-reader name (combos, sliders, fields) take the card's title
+    function nameControls() {
+        for (let i = 0; i < trail.children.length; i++) {
+            const c = trail.children[i]
+            if (c.Accessible && !c.Accessible.name && card.title) c.Accessible.name = card.title
+        }
+    }
+    Component.onCompleted: nameControls()
 }

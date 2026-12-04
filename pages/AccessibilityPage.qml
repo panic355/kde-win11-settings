@@ -5,7 +5,11 @@ import "../components"
 
 Page {
     id: p
-    requires: "kde"         // all of it is KDE Plasma configuration
+    // KDE: kdeglobals / kwinrc / kaccess. Hyprland: animations and zoom (hypr.py look)
+    property var look: ({})
+    function loadLook() { if (desk.isHyprland) sh.run(desk.hyprHelper + " look-get", o => { try { look = JSON.parse(o) } catch (e) {} }) }
+    function hyprLook(o) { sh.run(desk.hyprHelper + " look " + sh.q(JSON.stringify(o)), () => { loadLook(); desk.refreshHypr() }) }
+    Connections { target: desk; function onKindChanged() { p.loadLook() } }
     property real anim: 1
     property real lastAnim: 1        // speed to go back to when animations are turned on again
     property bool zoom: false
@@ -24,7 +28,7 @@ Page {
         sh.readConfig("kwinrc", "Plugins", "shakecursorEnabled", "true", v => shake = v === "true")
         sh.readConfig("kaccessrc", "Keyboard", "StickyKeys", "false", v => sticky = v === "true")
     }
-    Component.onCompleted: load()
+    Component.onCompleted: { load(); loadLook() }
     function writeCmd(file, group, key, value, type) {
         return "kwriteconfig6 --notify --file " + sh.q(file) + " --group " + sh.q(group) + " --key " + sh.q(key)
              + (type ? " --type " + type : "") + " " + sh.q(value)
@@ -42,7 +46,35 @@ Page {
     readonly property var factors: [8, 4, 2, 1.5, 1, 0.75, 0.5, 0.25, 0.125]
 
     SectionLabel { text: "Vision"; Layout.topMargin: 0 }
+    HyprConfigBar {}
     SettingCard {
+        visible: desk.isHyprland
+        icon: "media-playback-start-symbolic"; title: "Animation effects"
+        description: "Windows and workspaces slide and fade"
+        Toggle { accessibleName: "Animation effects"; checked: p.look.animations !== false; onToggled: c => p.hyprLook({ animations: { enabled: c } }) }
+    }
+    SettingCard {
+        visible: desk.isHyprland
+        icon: "zoom-in-symbolic"; title: "Magnifier"
+        description: "Zoom in around the mouse pointer · " + zoomSlider.value.toFixed(1) + "×"
+                     + (desk.hypr.ii && desk.hypr.ii.inConfig ? " · also Super + = and Super + −" : "")
+        FSlider {
+            id: zoomSlider
+            implicitWidth: 240; from: 1; to: 4; stepSize: 0.1
+            value: p.look.zoom || 1
+            Accessible.name: "Magnifier zoom"
+            onMoved: zoomTimer.restart()
+            Timer { id: zoomTimer; interval: 250; onTriggered: p.hyprLook({ cursor: { zoom_factor: Math.round(zoomSlider.value * 10) / 10 } }) }
+        }
+    }
+    SettingCard {
+        visible: desk.isHyprland
+        icon: "font-symbolic"; title: "Text size"; description: "Make everything bigger with the display scale"
+        clickable: true; onClicked: app.go("display")
+    }
+    SettingCard {
+        visible: !desk.isHyprland
+        requires: "kde"
         icon: "media-playback-start-symbolic"; title: "Animation effects"
         description: "Window and UI animations"
         Toggle {
@@ -55,7 +87,8 @@ Page {
         }
     }
     SettingCard {
-        visible: p.anim > 0
+        visible: p.anim > 0 && !desk.isHyprland
+        requires: "kde"
         icon: "speedometer-symbolic"; title: "Animation speed"; description: "Slower ← → Instant"
         FSlider {
             implicitWidth: 260; from: 0; to: p.factors.length - 1; stepSize: 1; snapMode: Slider.SnapAlways
@@ -64,23 +97,28 @@ Page {
         }
     }
     SettingCard {
-        icon: "zoom-in-symbolic"; title: "Magnifier"; description: "Meta + = / Meta + − to zoom the screen"
+        visible: !desk.isHyprland
+        requires: "kde"
+        icon: "zoom-in-symbolic"; title: "Magnifier"; description: "Super + = / Super + − to zoom the screen"
         Toggle { accessibleName: "Magnifier"; checked: p.zoom; onToggled: c => { p.zoom = c; p.kwinPlugin("zoom", c) } }
     }
     SettingCard {
-        icon: "color-mode-invert-text-symbolic"; title: "Color filters — invert"; description: "Meta + Ctrl + I inverts the screen colors"
+        requires: "kde"
+        icon: "color-mode-invert-text-symbolic"; title: "Color filters — invert"; description: "Super + Ctrl + I inverts the screen colors"
         Toggle { accessibleName: "Invert colors"; checked: p.invert; onToggled: c => { p.invert = c; p.kwinPlugin("invert", c) } }
     }
     SettingCard {
+        requires: "kde"
         icon: "input-mouse-symbolic"; title: "Shake cursor to find it"; description: "Make the pointer bigger when you shake the mouse"
         Toggle { accessibleName: "Shake cursor to find it"; checked: p.shake; onToggled: c => { p.shake = c; p.kwinPlugin("shakecursor", c) } }
     }
-    SettingCard { requires: "kde"; icon: "font-symbolic"; title: "Text size"; description: "Font sizes and scaling"; external: true; clickable: true; onClicked: sh.kcm("kcm_fonts") }
+    SettingCard { visible: !desk.isHyprland; requires: "kde"; icon: "font-symbolic"; title: "Text size"; description: "Font sizes and scaling"; external: true; clickable: true; onClicked: sh.kcm("kcm_fonts") }
     // Plasma 6 moved colorblindness correction into the Accessibility module
     SettingCard { requires: "kde"; icon: "applications-graphics-symbolic"; title: "Colorblindness correction"; description: "Protanopia, deuteranopia and tritanopia filters"; external: true; clickable: true; onClicked: sh.run("for f in /usr/lib/qt6/plugins/plasma/kcms/*/kcm_colorblindnesscorrection.so; do [ -f \"$f\" ] && exit 0; done; exit 1", (o, code) => sh.kcm(code === 0 ? "kcm_colorblindnesscorrection" : "kcm_access")) }
 
     SectionLabel { text: "Interaction" }
     SettingCard {
+        requires: "kde"
         icon: "input-keyboard-symbolic"; title: "Sticky keys"; description: "Press one key at a time for keyboard shortcuts"
         Toggle {
             accessibleName: "Sticky keys"

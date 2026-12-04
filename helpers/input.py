@@ -340,44 +340,159 @@ ACTIONS = {"exec_cmd": "Run a command", "close": "Close the window", "float": "F
            "drag": "Drag the window", "swap": "Swap windows", "global": "Shell action", "pin": "Pin the window"}
 
 
+KEYNAMES = {"SUPER_L": "", "SUPER_R": "", "XF86AudioRaiseVolume": "Volume up", "XF86AudioLowerVolume": "Volume down",
+            "XF86AudioMute": "Mute", "XF86AudioMicMute": "Mic mute", "XF86AudioPlay": "Play", "XF86AudioPause": "Pause",
+            "XF86AudioNext": "Next track", "XF86AudioPrev": "Previous track", "XF86MonBrightnessUp": "Brightness up",
+            "XF86MonBrightnessDown": "Brightness down", "mouse:272": "Left mouse button", "mouse:273": "Right mouse button",
+            "mouse_down": "Scroll down", "mouse_up": "Scroll up", "Print": "Print Screen",
+            "mouse:274": "Middle mouse button", "mouse:275": "Back mouse button", "mouse:276": "Forward mouse button",
+            "code:82": "Keypad minus", "code:86": "Keypad plus", "code:63": "Keypad times", "code:106": "Keypad slash"}
+
+
+# keys bound by code (layout-independent), as ii does for workspaces: number row and keypad digits
+CODE_DIGITS = dict([("code:%d" % (10 + i), str((i + 1) % 10)) for i in range(10)]
+                   + [("code:%d" % c, str(d)) for c, d in ((87, 1), (88, 2), (89, 3), (83, 4), (84, 5), (85, 6), (79, 7), (80, 8), (81, 9), (90, 0))])
+
+
+def lua_calls(text, name):
+    """Each `name(` … `)` call's top-level arguments, as source strings (quotes and nesting aware)."""
+    out, i = [], 0
+    while True:
+        i = text.find(name + "(", i)
+        if i < 0:
+            return out
+        j, depth, args, cur, q = i + len(name) + 1, 1, [], "", None
+        while j < len(text) and depth:
+            c = text[j]
+            if q:
+                cur += c
+                if c == "\\" and j + 1 < len(text):
+                    cur += text[j + 1]; j += 1
+                elif c == q:
+                    q = None
+            elif c in "\"'":
+                q = c; cur += c
+            elif c in "({[":
+                depth += 1; cur += c
+            elif c in ")}]":
+                depth -= 1
+                if depth:
+                    cur += c
+            elif c == "," and depth == 1:
+                args.append(cur.strip()); cur = ""
+            elif c == "-" and text.startswith("--", j):      # a comment: skip to the line's end
+                j = text.find("\n", j)
+                if j < 0:
+                    break
+                continue
+            else:
+                cur += c
+            j += 1
+        args.append(cur.strip())
+        out.append(args)
+        i = j
+
+
+def lua_string(expr, var, depth=0):
+    """A Lua string expression ("a" .. name .. "b") → text; unknown parts become ''."""
+    if depth > 8:
+        return ""
+    parts = []
+    for p in re.split(r"\s*\.\.\s*", expr.strip()):
+        m = re.fullmatch(r'"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\'', p)
+        if m:
+            parts.append(m.group(1) if m.group(1) is not None else m.group(2))
+        elif p in var:
+            parts.append(lua_string(var[p], var, depth + 1))
+    return "".join(parts)
+
+
+def combo_keys(text):
+    keys = [k.strip() for k in text.split("+") if k.strip()]
+    return tuple(sorted(k.upper() for k in keys))
+
+
+def pretty_command(cmd):
+    # the first real choice, not its fallbacks nor a "is the shell alive?" check in front of them
+    cmd = next((c.strip() for c in cmd.split(" || ") if "TEST_ALIVE" not in c), cmd.split(" || ")[0]).strip()
+    m = re.match(r"qs -c \S+ ipc call (\S+)(?: (\S+))?", cmd)
+    if m:
+        return "Shell: " + " ".join(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w).lower() for w in m.groups() if w)
+    cmd = re.sub(r"(\$HOME|~|/home/[^/\s]+)(/[^\s'\"]+)+/", "", cmd)    # paths → their last part
+    cmd = re.sub(r"^(python3|bash|sh)( -I)? ", "", cmd)
+    return "Run " + (cmd if len(cmd) <= 60 else cmd[:57] + "…")
+
+
+def pretty_action(disp, detail):
+    if disp == "exec_cmd" and detail:
+        return pretty_command(detail)
+    if disp == "global" and detail:
+        what = detail.split(":", 1)[-1]
+        return "Shell: " + re.sub(r"(?<=[a-z])(?=[A-Z])", " ", what).lower()
+    name = ACTIONS.get(disp.split(".")[-1], disp.split(".")[-1].replace("_", " ").capitalize())
+    d = re.sub(r'\w+\s*=\s*|[{}"]', "", detail or "").strip(" ,")
+    return name + (" · " + d if d and len(d) < 30 else "")
+
+
 def hypr_shortcuts():
     h = hypr()
     try:
         binds = json.loads(h.hyprctl("binds", "-j") or "[]")
     except ValueError:
         binds = []
-    # the command behind exec_cmd binds, from your config's source ("mainMod .. " + Q"" → Super + Q)
+    # what each bind does, from your config's source: keys → [(dispatcher, detail, description)]
     src = {}
-    for f in glob.glob(os.path.join(h.HYPR, "*.lua")):
-        text = open(f, errors="replace").read()
-        var = dict(re.findall(r'local\s+(\w+)\s*=\s*"([^"]*)"', text))
-        for m in re.finditer(r'hl\.bind\((.+?),\s*hl\.dsp\.([\w.]+)\((.*?)\)\s*[,)]', text):
-            combo = re.sub(r'(\w+)\s*\.\.\s*"', lambda x: '"' + var.get(x.group(1), x.group(1)), m.group(1))
-            keys = tuple(sorted(k.strip().upper() for k in "".join(re.findall(r'"([^"]*)"', combo)).split("+") if k.strip()))
-            arg = m.group(3).strip()
-            src.setdefault(keys, var.get(arg, arg.strip('"')))
-    out = []
+    for f in sorted(glob.glob(os.path.join(h.HYPR, "**", "*.lua"), recursive=True)):
+        try:
+            text = open(f, errors="replace").read()
+        except OSError:
+            continue
+        var = dict(re.findall(r"^\s*(?:local\s+)?(\w+)\s*=\s*([^\n]+?)\s*$", text, re.M))
+        for args in lua_calls(text, "hl.bind"):
+            if len(args) < 2:
+                continue
+            keys = combo_keys(lua_string(args[0], var))
+            action = var.get(args[1], args[1]) if re.fullmatch(r"\w+", args[1]) else args[1]
+            m = re.match(r"hl\.dsp\.([\w.]+)\((.*)\)\s*$", action, re.S)
+            disp, inner = (m.group(1), m.group(2)) if m else ("", "")
+            detail = lua_string(inner, var) if inner.strip()[:1] in "\"'" or re.match(r"\w+\s*\.\.", inner.strip()) or inner.strip() in var else inner
+            desc = re.search(r'description\s*=\s*"([^"]*)"', args[2]) if len(args) > 2 else None
+            src.setdefault(keys, []).append((disp.split(".")[-1], detail, desc.group(1) if desc else ""))
+    rows, seen = [], set()
     for b in binds:
         mods = [n for bit, n in MODS if b.get("modmask", 0) & bit]
         key = b.get("key") or ("code:%s" % b.get("keycode"))
         disp = re.sub(r"^HL\.Dispatcher\((.*)\)$", r"\1", b.get("dispatcher", ""))
-        name = b.get("description") or ACTIONS.get(disp.split(".")[-1], disp)
-        detail = src.get(tuple(sorted([m.upper() for m in mods] + [key.upper()])))
-        if detail and not b.get("description"):
-            if disp == "exec_cmd":
-                name = "Run " + detail
-            else:
-                # { direction = "left" } → left;  { workspace = 3 } → 3
-                d = re.sub(r'\w+\s*=\s*|[{}"]', "", detail).strip(" ,")
-                if d:
-                    name += " · " + d
-        elif not b.get("description") and re.fullmatch(r"\d", key) and disp in ("focus", "move"):
-            # binds made in a loop (for i = 1, 10) can't be read from the source; the key is the number
-            n = "10" if key == "0" else key
-            name = ("Go to workspace " if disp == "focus" else "Move the window to workspace ") + n
-        if b.get("mouse"):
-            key = {"mouse:272": "Left mouse button", "mouse:273": "Right mouse button"}.get(key, key)
-        out.append({"group": b.get("submap") or "Hyprland", "name": name, "keys": " + ".join(mods + [key])})
+        keys = combo_keys(" + ".join(mods + [key]))
+        cand = [c for c in src.get(keys, []) if c[0] == disp.split(".")[-1]] or src.get(keys, [])
+        own = b.get("description") or ""
+        if re.match(r"^Function: 0x[0-9a-f]+$", own):       # Hyprland's placeholder for a Lua function
+            own = ""
+        name = own or next((c[2] for c in cand if c[2]), "")
+        digit = key if re.fullmatch(r"\d", key) else CODE_DIGITS.get(key.lower(), "")
+        if not name:
+            lua_fn = disp.lower().startswith("function:")
+            name = "Custom action" if lua_fn else pretty_action(disp, cand[0][1] if cand else "")
+            if digit and (disp in ("focus", "move") or lua_fn):      # workspace binds (a loop, or Lua)
+                n = "10" if digit == "0" else digit
+                name = ("Move the window to workspace " if disp == "move" or "Alt" in mods or "Shift" in mods else "Go to workspace ") + n
+        keypad = key.lower() in CODE_DIGITS and int(key.split(":")[1]) >= 79
+        label = ("Keypad " + digit if keypad else digit) if key.lower() in CODE_DIGITS else \
+                KEYNAMES.get(key, key[:1].upper() + key[1:] if len(key) > 1 and key.islower() else key)
+        shown = " + ".join(mods + ([label] if label else [])) + (" (tap)" if key in ("SUPER_L", "SUPER_R") and mods == ["Super"] else "")
+        rows.append({"group": b.get("submap") or "Hyprland", "name": name, "keys": shown or key,
+                     "described": bool(own or any(c[2] for c in cand))})
+    # a key with a described bind: its undescribed twins are fallbacks (ii pairs them) — hide those
+    described = {r["keys"] for r in rows if r["described"]}
+    out = []
+    for r in rows:
+        if r["keys"] in described and not r["described"]:
+            continue
+        k = (r["keys"], r["name"])
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append({"group": r["group"], "name": r["name"], "keys": r["keys"]})
     return out
 
 

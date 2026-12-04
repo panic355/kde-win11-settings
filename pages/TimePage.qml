@@ -42,6 +42,7 @@ Page {
         FTextField {
             id: tzFilter
             implicitWidth: 180
+            Layout.fillWidth: true; Layout.minimumWidth: 90; Layout.maximumWidth: 180     // shrink in a narrow window
             placeholderText: "Search time zones"
             Accessible.name: "Search time zones"
             // Enter picks the only match
@@ -50,6 +51,7 @@ Page {
         FCombo {
             id: tzCombo
             implicitWidth: 280
+            Layout.fillWidth: true; Layout.minimumWidth: 140; Layout.maximumWidth: 280
             model: p.shownZones
             currentIndex: p.shownZones.indexOf(p.tz)
             displayText: currentIndex >= 0 ? currentText : (tzFilter.text ? p.shownZones.length + " matches" : p.tz)

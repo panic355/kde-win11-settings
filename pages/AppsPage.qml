@@ -20,11 +20,11 @@ Page {
     SettingCard { icon: "applications-all-symbolic"; title: "Default apps"; description: "Defaults for web browser, email, file manager, terminal"; external: true; clickable: true; onClicked: sh.kcm("kcm_componentchooser") }
     SettingCard { icon: "document-open-symbolic"; title: "File associations"; description: "Which app opens each file type"; external: true; clickable: true; onClicked: sh.kcm("kcm_filetypes") }
     SettingCard { icon: "system-run-symbolic"; title: "Startup"; description: "Apps that start automatically when you sign in"; clickable: true; onClicked: app.go("startup") }
-    SettingCard { requires: "kde";
+    SettingCard {
         id: fpCard
-        icon: "folder-flatpak-symbolic"; title: "Flatpak permissions"
+        icon: "folder-flatpak-symbolic"; title: "Flatpak & app permissions"
         readonly property bool installed: p.flatpakKcm !== ""
-        description: installed || !p.kcmChecked ? "Sandbox permissions for Flatpak apps"
+        description: installed || !p.kcmChecked ? "Files, devices and portals Flatpak apps can use"
                    : p.fpState.busy ? "Installing flatpak-kcm…"
                    : p.fpState.error ? "Couldn't install: " + p.fpState.error
                    : "Not installed · needs the flatpak-kcm package"

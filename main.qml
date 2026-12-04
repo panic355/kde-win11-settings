@@ -171,6 +171,9 @@ ApplicationWindow {
         ["Keyboard shortcuts", "shortcuts", "hotkeys keybindings binds keys"],
         ["Multitasking", "multitasking", "snap windows alt tab focus hover layout virtual desktops workspaces"],
         ["Startup apps", "startup", "autostart login sign in start automatically"],
+        ["Screen and sleep timers", "power", "turn off screen lock after sleep idle hypridle timeout display off"],
+        ["Window look", "personalization", "gaps spacing corners rounding blur transparency animations borders"],
+        ["Gaming mouse", "mouse", "dpi polling rate buttons rgb lighting piper openrgb"],
         ["Rearrange your displays", "display", "arrange monitors position identify left right main primary multiple displays"],
         ["Hyprland setups", "themes", "illogical-impulse end-4 dots dotfiles rice quickshell snapshot backup restore"],
         ["Wi‑Fi", "wifi", "wireless network wlan"],
@@ -214,7 +217,7 @@ ApplicationWindow {
     readonly property var searchItems: {
         const out = searchIndex.map(e => ({ title: e[0], route: e[1], words: e[2], desc: "", section: "", parent: "", reveal: "" }))
         for (const e of SearchIndex.entries)
-            out.push({ title: e.t, route: e.r, words: "", desc: e.d, section: e.s, parent: e.p, reveal: e.t })
+            out.push({ title: e.t, route: e.r, words: "", desc: e.d, section: e.s, parent: e.p, reveal: e.t, req: e.q || "", only: e.o || "" })
         for (const it of out) {
             const r = it.route.split(":")[0]
             it.page = routes[r] ? routes[r].title : ""
@@ -233,11 +236,17 @@ ApplicationWindow {
         const seen = {}
         return searchItems
             .filter(it => words.every(w => it.hay.includes(w)))
+            // cards this desktop doesn't show at all aren't results
+            .filter(it => !it.only || (it.only === "hyprland") === desk.isHyprland)
             .map(it => {
                 const t = it.lowTitle
-                const rank = t === query ? 0 : t.startsWith(query) ? 1 : words.every(w => t.includes(w)) ? 2
-                           : t.includes(words[0]) ? 3 : 4
-                return { it, rank: rank * 2 + (it.reveal ? 0 : 1) }
+                // a word matching the start of a title word ("lock" in "Screen lock") beats one
+                // matching inside a word ("lock" in "Block")
+                const atStart = w => (" " + t).includes(" " + w)
+                const rank = t === query ? 0 : t.startsWith(query) ? 1 : words.every(atStart) ? 2
+                           : words.every(w => t.includes(w)) ? 3 : t.includes(words[0]) ? 4 : 5
+                // settings that only work on another desktop go after the ones that work here
+                return { it, rank: (desk.supports(it.req || "") ? 0 : 100) + rank * 2 + (it.reveal ? 0 : 1) }
             })
             .sort((a, b) => a.rank - b.rank || a.it.title.length - b.it.title.length)
             .map(x => x.it)

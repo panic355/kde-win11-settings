@@ -15,9 +15,13 @@ Page {
     property string schemeName: ""     // its display name, e.g. "Breeze Dark"
     property int updCount: -1          // from the Updates page's last check; -1 = never checked
     property real updChecked: 0
-    readonly property string updTitle: updCount < 0 ? "Updates" : updCount === 0 ? "Up to date" : updCount + " update" + (updCount === 1 ? "" : "s") + " available"
+    // a check older than a day says nothing about now: don't claim "Up to date" from it
+    readonly property bool updStale: !updChecked || Date.now() - updChecked > 24 * 3600 * 1000
+    readonly property string updTitle: updCount < 0 || (updStale && updCount === 0) ? "Updates"
+                                     : updCount === 0 ? "Up to date" : updCount + " update" + (updCount === 1 ? "" : "s") + " available"
     readonly property string updSub: {
         if (updCount < 0 || !updChecked) return "Check for updates"
+        if (updStale && updCount === 0) return "Last checked " + Qt.formatDate(new Date(updChecked), "d MMM") + " · check again"
         const d = new Date(updChecked), now = new Date()
         return "Checked " + (d.toDateString() === now.toDateString() ? "today, " + Qt.formatTime(d, "hh:mm") : Qt.formatDate(d, "d MMM"))
     }
@@ -78,8 +82,17 @@ Page {
                 Txt { text: p.hostname; font.pixelSize: 20; font.weight: Font.DemiBold }
                 Txt { text: desk.name; secondary: true }
                 Txt {
+                    id: renameLink
                     text: "Rename"; color: theme.accent; Layout.topMargin: 4
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: app.go("about") }
+                    font.underline: renameMa.containsMouse || activeFocus
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: app.go("about")
+                    Keys.onSpacePressed: app.go("about")
+                    Accessible.role: Accessible.Link
+                    Accessible.name: "Rename this PC"
+                    Accessible.onPressAction: app.go("about")
+                    FocusRing { visible: renameLink.activeFocus }
+                    MouseArea { id: renameMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.go("about") }
                 }
             }
             GridLayout {

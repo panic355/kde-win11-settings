@@ -25,8 +25,16 @@ Page {
     readonly property string wpePlugin: "com.github.catsout.wallpaperEngineKde"
     // Preview of what the first monitor's desktop shows, whatever kind of wallpaper it is
     // (same lookup as the Background page; the read-only script only prints).
+    // Hyprland: what hyprpaper / illogical-impulse shows (the first monitor that has a picture)
+    function loadHyprWallpaper() {
+        sh.run(desk.hyprHelper + " wallpapers", o => {
+            try { wallpaper = (JSON.parse(o).find(m => m.path) || {}).path || "" } catch (e) {}
+        })
+    }
+    Connections { target: desk; function onKindChanged() { if (desk.isHyprland) p.loadHyprWallpaper() } }
     Component.onCompleted: {
         loadLook()
+        if (desk.isHyprland) { loadHyprWallpaper(); return }
         const script = "var ds = desktopsForActivity(currentActivity()); var d = null;"
             + "for (var i = 0; i < ds.length; i++) { if (ds[i].screen >= 0 && (!d || ds[i].screen < d.screen)) d = ds[i] }"
             + "function rd(plug, key) { d.currentConfigGroup = ['Wallpaper', plug, 'General']; return d.readConfig(key) || '' }"
