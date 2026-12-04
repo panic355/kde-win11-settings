@@ -77,8 +77,9 @@ Page {
     SettingCard { requires: "kde"; icon: "notifications-symbolic"; title: "Notifications"; description: "Alerts from apps and system, per-app settings"; external: true; clickable: true; onClicked: sh.kcm("kcm_notifications") }
     SettingCard { icon: "battery-full-symbolic"; title: "Power & battery"; description: "Sleep, battery usage, energy saver"; clickable: true; onClicked: app.go("power") }
     SettingCard { icon: "drive-harddisk-symbolic"; title: "Storage"; description: "Storage space, drives"; clickable: true; onClicked: app.go("storage") }
-    SettingCard { requires: "kde"; icon: "window-duplicate-symbolic"; title: "Multitasking"; description: "Virtual desktops, window switching, screen edges"; external: true; clickable: true; onClicked: sh.kcm("kcm_kwin_virtualdesktops") }
+    SettingCard { icon: "window-duplicate-symbolic"; title: "Multitasking"; description: "Snap windows, focus on hover, Alt + Tab, desktops"; clickable: true; onClicked: app.go("multitasking") }
     SettingCard { requires: "kde"; icon: "edit-paste-symbolic"; title: "Clipboard"; description: "Clipboard history and actions"; external: true; clickable: true; onClicked: sh.launch("plasmawindowed org.kde.plasma.clipboard") }
-    SettingCard { requires: "kde"; icon: "system-run-symbolic"; title: "Autostart"; description: "Apps and scripts that start when you sign in"; external: true; clickable: true; onClicked: sh.kcm("kcm_autostart") }
+    SettingCard { requires: "kde"; icon: "krdc"; iconFallback: "preferences-desktop-remote-desktop"; title: "Remote Desktop"; description: "Let other computers connect to this one (KRdp)"; external: true; clickable: true; onClicked: sh.kcm("kcm_krdpserver") }
+    SettingCard { icon: "system-run-symbolic"; title: "Startup apps"; description: "Apps that start when you sign in"; clickable: true; onClicked: app.go("startup") }
     SettingCard { icon: "help-about-symbolic"; title: "About"; description: "Device specifications, rename PC, KDE Plasma specifications"; clickable: true; onClicked: app.go("about") }
 }

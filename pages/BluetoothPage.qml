@@ -105,6 +105,10 @@ Page {
     SectionLabel { text: "Device settings" }
     SettingCard { icon: "input-mouse-symbolic"; title: "Mouse & touchpad"; description: "Pointer speed, acceleration, scrolling, taps"; clickable: true; onClicked: app.go("mouse") }
     SettingCard { icon: "input-keyboard-symbolic"; title: "Keyboard"; description: "Layouts, switching keys, repeat delay, NumLock"; clickable: true; onClicked: app.go("keyboard") }
+    AppCard { icon: "phone-symbolic"; title: "Phone Link"; tool: "KDE Connect"; cmd: "kdeconnect-app"; pkg: "kdeconnect"; what: "Texts, notifications, files and clipboard between your phone and PC" }
+    SettingCard { requires: "kde"; icon: "input-tablet-symbolic"; title: "Pen & tablet"; description: "Drawing tablets: buttons, screen area, pressure"; external: true; clickable: true; onClicked: sh.kcm("kcm_tablet") }
+    SettingCard { requires: "kde"; icon: "input-touchscreen-symbolic"; iconFallback: "input-tablet-symbolic"; title: "Touchscreen"; description: "Which screen a touchscreen belongs to, gestures"; external: true; clickable: true; onClicked: sh.kcm("kcm_touchscreen") }
+    SettingCard { requires: "kde"; icon: "thunderbolt-symbolic"; iconFallback: "drive-removable-media-symbolic"; title: "Thunderbolt"; description: "Allow or block Thunderbolt devices"; external: true; clickable: true; onClicked: sh.kcm("kcm_bolt") }
     SettingCard { icon: "input-gamepad-symbolic"; title: "Game controllers"; external: true; clickable: true; onClicked: sh.kcm("kcm_gamecontroller") }
     SettingCard { icon: "printer-symbolic"; title: "Printers & scanners"; external: true; clickable: true; onClicked: sh.kcm("kcm_printer_manager") }
     SettingCard { requires: "kde"; icon: "drive-removable-media-symbolic"; title: "AutoPlay"; description: "Defaults for removable drives and memory cards"; external: true; clickable: true; onClicked: sh.kcm("kcm_solid_actions") }

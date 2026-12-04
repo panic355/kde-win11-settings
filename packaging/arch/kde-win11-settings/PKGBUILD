@@ -41,6 +41,13 @@ optdepends=(
   'hyprpaper: backgrounds on Hyprland'
   'hyprsunset: night light on Hyprland'
   'swaync: notifications and do not disturb on Hyprland'
+  'hypridle: screen off, lock and sleep timers on Hyprland'
+  'hyprlock: lock screen on Hyprland'
+  'hyprshot: Print Screen on Hyprland'
+  'ddcutil: monitor brightness outside Plasma'
+  'piper: gaming mouse DPI, buttons and lighting'
+  'openrgb: RGB lighting'
+  'kdeconnect: Phone Link'
   'plasma-integration: KDE icons, colors and fonts when running outside Plasma (Hyprland)'
 )
 conflicts=('kde-win11-settings-git')

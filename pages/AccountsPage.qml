@@ -19,11 +19,14 @@ Page {
             loginKcm = o.trim(); kcmChecked = true
         })
     }
-    Component.onCompleted: { findKcm(); sh.run("id -Gn; getent passwd $(id -un) | cut -d: -f6,7", o => {
-        const l = o.trim().split("\n")
-        groups = l[0]; admin = /\b(wheel|sudo|admin)\b/.test(l[0])
-        const f = (l[1] || "").split(":"); home = f[0]; shell = f[1]
-    }) }
+    function load() {
+        sh.run("id -Gn; getent passwd $(id -un) | cut -d: -f6,7", o => {
+            const l = o.trim().split("\n")
+            groups = l[0]; admin = /\b(wheel|sudo|admin)\b/.test(l[0])
+            const f = (l[1] || "").split(":"); home = f[0]; shell = f[1]
+        })
+    }
+    Component.onCompleted: { findKcm(); load() }
 
     RowLayout {
         Layout.fillWidth: true; Layout.bottomMargin: 16; spacing: 20
@@ -59,6 +62,23 @@ Page {
 
     SectionLabel { text: "Account details" }
     SettingCard { icon: "user-home-symbolic"; title: "Home folder"; description: p.home; FButton { text: "Open"; onClicked: sh.launch("xdg-open " + sh.q(p.home)) } }
-    SettingCard { icon: "utilities-terminal-symbolic"; title: "Login shell"; description: p.shell }
+    SettingCard {
+        id: shellCard
+        icon: "utilities-terminal-symbolic"; title: "Login shell"
+        description: shellErr || "The shell your terminal starts"
+        property var shells: []
+        property string shellErr: ""
+        Component.onCompleted: sh.run("grep -E '^/' /etc/shells | grep -vE 'rbash|git-shell|nologin|fallback' | while read -r s; do [ -x \"$s\" ] && readlink -f \"$s\"; done | sort -u", o => shells = o.trim().split("\n").filter(x => x))
+        FCombo {
+            implicitWidth: 200
+            model: shellCard.shells.map(s => s.split("/").pop())
+            currentIndex: shellCard.shells.findIndex(s => s.split("/").pop() === p.shell.split("/").pop())
+            displayText: currentIndex >= 0 ? currentText : p.shell
+            onActivated: i => sh.run(sh.agent + "pkexec chsh -s " + sh.q(shellCard.shells[i]) + " \"$(id -un)\"", (o, code, err) => {
+                shellCard.shellErr = code === 0 ? "" : code === 126 || code === 127 ? "Cancelled" : "Couldn't change it: " + ((err || o).trim() || "exit code " + code)
+                p.load()
+            })
+        }
+    }
     SettingCard { icon: "system-users-symbolic"; title: "Groups"; description: p.groups }
 }

@@ -19,6 +19,10 @@ On Hyprland:
   mouse cursor, and light/dark mode for GTK apps too
 - **Do not disturb** works with SwayNC, dunst or mako (and offers to install SwayNC if nothing
   shows notifications)
+- **Night light** on a schedule (hyprsunset profiles), **screen off / lock / sleep** timers
+  (hypridle + hyprlock), **Print Screen** (hyprshot), monitor **brightness** over DDC/CI (ddcutil)
+- **Multitasking** (window layout, focus on hover), **startup apps**, a **keyboard shortcuts** list
+- Starts KDE's password prompt (polkit agent) so installs and other admin actions can ask you
 - Changes apply right away and are saved to `~/.config/hypr/kde-win11-settings.lua` (or `.conf`
   on older Hyprland) and a marked block in `hyprpaper.conf`. Your own config is only changed when
   you press **Load at startup**, which adds the one line that loads that file.
@@ -29,10 +33,11 @@ On Hyprland:
 
 ## Pages
 
-- **System**: display, sound and per-app volume mixer, power, storage, about
+- **System**: display (night light schedule), sound and per-app volume mixer, power, storage,
+  multitasking, do not disturb, about
 - **Bluetooth & devices**: keyboard layouts and typing, mouse & touchpad; **Network & internet** (Wi-Fi)
 - **Personalization**: background (per monitor, video and Wallpaper Engine), colors, themes
-- **Apps**: installed apps with size and uninstall (pacman, AUR, Flatpak)
+- **Apps**: installed apps with size and uninstall (pacman, AUR, Flatpak), startup apps
 - **Accounts**, **Time & language**, **Accessibility**, **Privacy & security**
 - **Gaming**: tool overview and readiness checks, MangoHud, GameMode, vkBasalt, Steam,
   launch options builder, controllers (Steam Controller without Steam), OptiScaler via GOverlay

@@ -5,6 +5,7 @@
   input.py DESKTOP get              → JSON: the settings below, as they are now
   input.py DESKTOP set JSON         change some of them (same shape as `get`, only the keys given)
   input.py DESKTOP switch N         make layout N (0 = first) the active one
+  input.py DESKTOP shortcuts        → JSON: [{ group, name, keys }] (read only)
 DESKTOP is kde or hyprland.
 
   keyboard: layouts [ids], variants [ids, "" = default], options "xkb,options", current N,
@@ -323,6 +324,84 @@ def hyprland_switch(n):
     hypr().hyprctl("switchxkblayout", "all", str(int(n)), check=True)
 
 
+# ---- keyboard shortcuts (read only) ------------------------------------------------------------
+MODS = [(64, "Super"), (4, "Ctrl"), (8, "Alt"), (1, "Shift")]
+ACTIONS = {"exec_cmd": "Run a command", "close": "Close the window", "float": "Float or tile the window", "fullscreen": "Fullscreen",
+           "pseudo": "Pseudo-tile", "togglesplit": "Change split direction", "layout": "Layout action", "exit": "Exit Hyprland",
+           "focus": "Move focus", "move": "Move the window", "workspace": "Go to workspace", "resize": "Resize the window",
+           "drag": "Drag the window", "swap": "Swap windows", "global": "Shell action", "pin": "Pin the window"}
+
+
+def hypr_shortcuts():
+    h = hypr()
+    try:
+        binds = json.loads(h.hyprctl("binds", "-j") or "[]")
+    except ValueError:
+        binds = []
+    # the command behind exec_cmd binds, from your config's source ("mainMod .. " + Q"" → Super + Q)
+    src = {}
+    for f in glob.glob(os.path.join(h.HYPR, "*.lua")):
+        text = open(f, errors="replace").read()
+        var = dict(re.findall(r'local\s+(\w+)\s*=\s*"([^"]*)"', text))
+        for m in re.finditer(r'hl\.bind\((.+?),\s*hl\.dsp\.([\w.]+)\((.*?)\)\s*[,)]', text):
+            combo = re.sub(r'(\w+)\s*\.\.\s*"', lambda x: '"' + var.get(x.group(1), x.group(1)), m.group(1))
+            keys = tuple(sorted(k.strip().upper() for k in "".join(re.findall(r'"([^"]*)"', combo)).split("+") if k.strip()))
+            arg = m.group(3).strip()
+            src.setdefault(keys, var.get(arg, arg.strip('"')))
+    out = []
+    for b in binds:
+        mods = [n for bit, n in MODS if b.get("modmask", 0) & bit]
+        key = b.get("key") or ("code:%s" % b.get("keycode"))
+        disp = re.sub(r"^HL\.Dispatcher\((.*)\)$", r"\1", b.get("dispatcher", ""))
+        name = b.get("description") or ACTIONS.get(disp.split(".")[-1], disp)
+        detail = src.get(tuple(sorted([m.upper() for m in mods] + [key.upper()])))
+        if detail and not b.get("description"):
+            if disp == "exec_cmd":
+                name = "Run " + detail
+            else:
+                # { direction = "left" } → left;  { workspace = 3 } → 3
+                d = re.sub(r'\w+\s*=\s*|[{}"]', "", detail).strip(" ,")
+                if d:
+                    name += " · " + d
+        elif not b.get("description") and re.fullmatch(r"\d", key) and disp in ("focus", "move"):
+            # binds made in a loop (for i = 1, 10) can't be read from the source; the key is the number
+            n = "10" if key == "0" else key
+            name = ("Go to workspace " if disp == "focus" else "Move the window to workspace ") + n
+        if b.get("mouse"):
+            key = {"mouse:272": "Left mouse button", "mouse:273": "Right mouse button"}.get(key, key)
+        out.append({"group": b.get("submap") or "Hyprland", "name": name, "keys": " + ".join(mods + [key])})
+    return out
+
+
+def kde_shortcuts():
+    path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kglobalshortcutsrc")
+    out, group, friendly = [], "", {}
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return []
+    for line in lines:
+        m = re.match(r"^\[(.+)\]$", line)
+        if m:
+            group = m.group(1)
+            continue
+        k, sep, v = line.partition("=")
+        if not sep or not group:
+            continue
+        if k == "_k_friendly_name":
+            friendly[group] = v
+            continue
+        parts = v.split(",")
+        active, name = parts[0], ",".join(parts[2:]) if len(parts) > 2 else k
+        if not active or active == "none":
+            continue
+        for keys in active.split("\\t"):
+            out.append({"group": group, "name": name or k, "keys": keys.replace("Meta", "Super")})
+    for s in out:
+        s["group"] = friendly.get(s["group"], s["group"])
+    return out
+
+
 def main(argv):
     try:
         if len(argv) == 2 and argv[1] == "catalog":
@@ -338,6 +417,9 @@ def main(argv):
                 if not isinstance(ch, dict):
                     raise ValueError("changes must be a JSON object")
                 (kde_set if d == "kde" else hyprland_set)(ch)
+                return 0
+            if cmd == "shortcuts" and len(argv) == 3:
+                print(json.dumps(kde_shortcuts() if d == "kde" else hypr_shortcuts()))
                 return 0
             if cmd == "switch" and len(argv) == 4:
                 (kde_switch if d == "kde" else hyprland_switch)(argv[3])

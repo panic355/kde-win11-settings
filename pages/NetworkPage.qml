@@ -32,6 +32,26 @@ Page {
         })
     }
     Component.onCompleted: load()
+    // the main connection's metered flag and DNS servers (NetworkManager)
+    property var props: null           // { uuid, metered, dns, manualDns }
+    property string propsError: ""
+    readonly property var dnsChoices: [["Automatic (from your network)", ""], ["Cloudflare (1.1.1.1)", "1.1.1.1,1.0.0.1"],
+                                       ["Google (8.8.8.8)", "8.8.8.8,8.8.4.4"], ["Quad9 (9.9.9.9)", "9.9.9.9,149.112.112.112"], ["Custom", "custom"]]
+    onPrimaryChanged: loadProps()
+    function loadProps() {
+        if (!primary) { props = null; return }
+        sh.run("u=$(nmcli -g GENERAL.CON-UUID d show " + sh.q(primary.dev) + ") && echo \"$u\" && nmcli -g connection.metered,ipv4.dns,ipv4.ignore-auto-dns c show uuid \"$u\"", (o, code) => {
+            const l = o.split("\n")
+            props = code === 0 && l[0] ? { uuid: l[0], metered: l[1] || "unknown", dns: (l[2] || "").replace(/\s/g, ""), manualDns: l[3] === "yes" } : null
+        })
+    }
+    function modProps(args) {
+        propsError = ""
+        sh.run(sh.agent + "nmcli c mod uuid " + sh.q(props.uuid) + " " + args + " && nmcli d reapply " + sh.q(primary.dev), (o, code, err) => {
+            if (code !== 0) propsError = (err || o).trim() || "exit code " + code
+            loadProps()
+        })
+    }
     function typeIcon(t) { return t.includes("wireless") || t === "wifi" ? "network-wireless-symbolic" : t.includes("vpn") || t.includes("wireguard") ? "network-vpn-symbolic" : "network-wired-symbolic" }
 
     HeroCard {
@@ -43,6 +63,53 @@ Page {
         FButton { text: "Properties"; onClicked: sh.kcm("kcm_networkmanagement") }
     }
 
+    InfoBar { visible: p.propsError !== ""; severity: "error"; title: "Couldn't change the connection"; message: p.propsError }
+    ExpanderCard {
+        visible: !!p.props
+        icon: "network-connect-symbolic"; iconFallback: "network-wired-symbolic"; title: "Connection properties"
+        description: p.primary ? p.primary.name + " · metered, DNS servers" : ""
+        SettingCard {
+            indent: true; title: "Metered connection"
+            description: "Apps that respect it download less, and updates wait (for limited data plans)"
+            Toggle {
+                accessibleName: "Metered connection"
+                checked: !!p.props && p.props.metered.indexOf("yes") === 0
+                onToggled: c => p.modProps("connection.metered " + (c ? "yes" : "no"))
+            }
+        }
+        SettingCard {
+            id: dnsCard
+            indent: true; title: "DNS servers"
+            property bool wantCustom: false
+            readonly property int cur: !p.props || !p.props.manualDns || !p.props.dns ? 0
+                                     : Math.max(4, p.dnsChoices.findIndex(d => d[1] === p.props.dns))
+            description: p.props && p.props.manualDns && p.props.dns ? p.props.dns.replace(/,/g, ", ") : "Given by your router"
+            FCombo {
+                implicitWidth: 260
+                model: p.dnsChoices.map(d => d[0])
+                currentIndex: dnsCard.wantCustom ? 4 : dnsCard.cur
+                onActivated: i => {
+                    dnsCard.wantCustom = p.dnsChoices[i][1] === "custom"
+                    if (dnsCard.wantCustom) return
+                    p.modProps(p.dnsChoices[i][1] ? "ipv4.dns " + sh.q(p.dnsChoices[i][1]) + " ipv4.ignore-auto-dns yes" : "ipv4.dns '' ipv4.ignore-auto-dns no")
+                }
+            }
+        }
+        SettingCard {
+            indent: true; title: "Custom DNS servers"; visible: dnsCard.cur === 4 || dnsCard.wantCustom
+            description: "IPv4 addresses separated by commas"
+            FTextField {
+                id: dnsField
+                implicitWidth: 260; placeholderText: "e.g. 192.168.1.2, 1.1.1.1"
+                text: p.props && p.props.manualDns ? p.props.dns.replace(/,/g, ", ") : ""
+                onEditingFinished: {
+                    const v = text.replace(/\s/g, "")
+                    if (/^(\d{1,3}\.){3}\d{1,3}(,(\d{1,3}\.){3}\d{1,3})*$/.test(v) && v !== (p.props || {}).dns)
+                        p.modProps("ipv4.dns " + sh.q(v) + " ipv4.ignore-auto-dns yes")
+                }
+            }
+        }
+    }
     SettingCard {
         visible: p.hasWifi
         icon: "network-wireless-symbolic"; title: "Wi‑Fi"; description: "Connect, manage known networks"

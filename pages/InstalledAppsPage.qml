@@ -214,7 +214,7 @@ Page {
             let cmd
             if (a.kind === "flatpak") cmd = "flatpak uninstall -y --noninteractive " + sh.q(a.pkg)
             else if (a.kind === "shortcut") cmd = "rm -f -- " + sh.q(a.file)
-            else cmd = "pkexec pacman -Rs --noconfirm " + sh.q(a.pkg)
+            else cmd = sh.agent + "pkexec pacman -Rs --noconfirm " + sh.q(a.pkg)
             sh.run(cmd + " 2>&1", (o, code) => {
                 busy = false
                 if (code === 0) {

@@ -186,7 +186,33 @@ Page {
         }
     }
 
+    SettingCard {
+        id: prtCard
+        visible: desk.isHyprland
+        requires: "hyprland"
+        icon: "camera-photo-symbolic"; title: "Use the Print Screen key to open screen capture"
+        readonly property bool missing: !desk.hypr.hyprshot
+        readonly property var inst: installer.state["hyprshot"] || {}
+        description: inst.busy ? "Installing hyprshot…" : inst.error ? "Couldn't install: " + inst.error
+                   : missing ? "Needs hyprshot" : "Print: pick an area · Shift+Print: the whole screen · Alt+Print: a window. Saved to Pictures and copied."
+        FButton {
+            visible: prtCard.missing; accent: true; enabled: !prtCard.inst.busy
+            text: prtCard.inst.busy ? "Installing…" : "Install hyprshot"
+            onClicked: installer.install({ name: "hyprshot", pkgs: "hyprshot", fp: "" }, ok => desk.refreshHypr())
+        }
+        Toggle {
+            visible: !prtCard.missing
+            accessibleName: "Use the Print Screen key to open screen capture"
+            checked: !!desk.hypr.printScreen
+            onToggled: c => sh.run(desk.hyprHelper + " printscreen " + (c ? "on" : "off"), (o, code, err) => {
+                if (code !== 0) p.error = (err || o).trim() || "exit code " + code
+                desk.refreshHypr()
+            })
+        }
+    }
+
     SectionLabel { text: "Related settings" }
+    SettingCard { icon: "preferences-desktop-keyboard-shortcut-symbolic"; title: "Keyboard shortcuts"; description: "Every shortcut, searchable"; clickable: true; onClicked: app.go("shortcuts") }
     SettingCard { icon: "input-mouse-symbolic"; title: "Mouse & touchpad"; description: "Pointer speed, scrolling, taps"; clickable: true; onClicked: app.go("mouse") }
     SettingCard {
         requires: "kde"; icon: "preferences-desktop-keyboard-symbolic"; title: "More keyboard settings"

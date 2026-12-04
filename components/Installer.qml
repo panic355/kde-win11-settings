@@ -106,7 +106,7 @@ QtObject {
             setState(t.name, { busy: true, source: m.label })
             let run, check
             if (m.kind === "pacman") {
-                run = "pkexec pacman -S --needed --noconfirm " + m.pkgs.map(sh.q).join(" ")
+                run = sh.agent + "pkexec pacman -S --needed --noconfirm " + m.pkgs.map(sh.q).join(" ")
                 check = "pacman -Q " + sh.q(m.pkgs[0])
             } else if (m.kind === "flatpak") {
                 run = "flatpak install -y --noninteractive flathub " + sh.q(t.fp)

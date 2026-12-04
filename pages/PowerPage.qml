@@ -43,7 +43,56 @@ Page {
         severity: "error"; title: "Couldn't change the power mode"; message: p.error
         FButton { text: "Dismiss"; onClicked: p.error = "" }
     }
-    SettingCard { requires: "kde"; icon: "system-suspend-symbolic"; title: "Screen, sleep & hibernate timeouts"; description: "Turn off screen, suspend session, lid & power button actions"; external: true; clickable: true; onClicked: sh.kcm("kcm_powerdevilprofilesconfig") }
+    // ---- Hyprland: screen off / lock / sleep through hypridle (+ hyprlock) ----
+    property string idleError: ""
+    readonly property var idle: desk.hypr.idle || ({})
+    readonly property var idleTimes: [["Never", 0], ["1 minute", 60], ["2 minutes", 120], ["3 minutes", 180], ["5 minutes", 300], ["10 minutes", 600],
+                                      ["15 minutes", 900], ["20 minutes", 1200], ["30 minutes", 1800], ["45 minutes", 2700], ["1 hour", 3600], ["2 hours", 7200]]
+    function idleIndex(v) { const i = idleTimes.findIndex(t => t[1] === v); return i >= 0 ? i : 0 }
+    function setIdle(key, secs) {
+        idleError = ""
+        const o = {}; o[key] = secs
+        sh.run(desk.hyprHelper + " idle " + sh.q(JSON.stringify(o)), (out, code, err) => {
+            if (code !== 0) idleError = (err || out).trim() || "exit code " + code
+            desk.refreshHypr()
+        })
+    }
+    SectionLabel { text: "Screen and sleep"; visible: desk.isHyprland }
+    HyprConfigBar { visible: desk.isHyprland && desk.hypr.hasSaved === true && desk.hypr.included === false }
+    InfoBar { visible: desk.isHyprland && p.idleError !== ""; severity: "error"; title: "Couldn't change that"; message: p.idleError }
+    SettingCard {
+        id: idleInstall
+        readonly property bool needIdle: !!desk.hypr.hypridle && !desk.hypr.hypridle.installed
+        readonly property bool needLock: !!desk.hypr.hyprlock && !desk.hypr.hyprlock.installed
+        readonly property var inst: installer.state["hypridle"] || {}
+        visible: desk.isHyprland && (needIdle || needLock)
+        icon: "data-warning"; title: needIdle ? "Needs hypridle" : "Locking needs hyprlock"
+        description: inst.busy ? "Installing…" : inst.error ? "Couldn't install: " + inst.error
+                   : needIdle ? "Hyprland's idle daemon turns the screen off, locks and sleeps after a while" : "Hyprland's lock screen"
+        FButton {
+            accent: true; enabled: !idleInstall.inst.busy
+            text: idleInstall.needIdle && idleInstall.needLock ? "Install hypridle and hyprlock" : idleInstall.needIdle ? "Install hypridle" : "Install hyprlock"
+            onClicked: installer.install({ name: "hypridle", pkgs: [idleInstall.needIdle ? "hypridle" : "", idleInstall.needLock ? "hyprlock" : ""].filter(x => x).join(" "), fp: "" }, ok => desk.refreshHypr())
+        }
+    }
+    Repeater {
+        model: desk.isHyprland ? [["screenOff", "Turn my screen off after", "video-display-symbolic", false],
+                                  ["lock", "Lock after", "system-lock-screen-symbolic", true],
+                                  ["sleep", "Put my device to sleep after", "system-suspend-symbolic", false]] : []
+        SettingCard {
+            required property var modelData
+            icon: modelData[2]; title: modelData[1]
+            readonly property bool blocked: !desk.hypr.hypridle || !desk.hypr.hypridle.installed || (modelData[3] && !(desk.hypr.hyprlock && desk.hypr.hyprlock.installed))
+            enabled: !blocked
+            description: modelData[0] === "lock" ? "Also locks before the computer sleeps" : ""
+            FCombo {
+                model: p.idleTimes.map(t => t[0])
+                currentIndex: p.idleIndex(p.idle[modelData[0]] || 0)
+                onActivated: i => p.setIdle(modelData[0], p.idleTimes[i][1])
+            }
+        }
+    }
+    SettingCard { requires: "kde"; visible: !desk.isHyprland; icon: "system-suspend-symbolic"; title: "Screen, sleep & hibernate timeouts"; description: "Turn off screen, suspend session, lid & power button actions"; external: true; clickable: true; onClicked: sh.kcm("kcm_powerdevilprofilesconfig") }
 
     SectionLabel { text: "Batteries"; visible: p.batteries.length > 0 }
     Repeater {
@@ -62,5 +111,5 @@ Page {
 
     SectionLabel { text: "Related settings" }
     SettingCard { icon: "battery-full-symbolic"; title: "Energy usage"; description: "Battery history and power consumption"; external: true; clickable: true; onClicked: sh.launchFirst(["kinfocenter kcm_energyinfo", "systemsettings kcm_energyinfo"]) }
-    SettingCard { requires: "kde"; icon: "system-lock-screen-symbolic"; title: "Screen locking"; description: "Lock the screen after a period of inactivity"; external: true; clickable: true; onClicked: sh.kcm("kcm_screenlocker") }
+    SettingCard { requires: "kde"; visible: !desk.isHyprland; icon: "system-lock-screen-symbolic"; title: "Screen locking"; description: "Lock the screen after a period of inactivity"; external: true; clickable: true; onClicked: sh.kcm("kcm_screenlocker") }
 }

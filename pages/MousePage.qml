@@ -148,6 +148,10 @@ Page {
         }
     }
 
+    SectionLabel { text: "Gaming mouse" }
+    AppCard { icon: "input-mouse-symbolic"; title: "DPI, polling rate, buttons"; tool: "Piper"; cmd: "piper"; pkg: "piper"; what: "Set up Logitech, SteelSeries, Razer and other gaming mice (libratbag)" }
+    AppCard { icon: "color-management"; iconFallback: "fill-color-symbolic"; title: "RGB lighting"; tool: "OpenRGB"; cmd: "openrgb"; pkg: "openrgb"; fp: "org.openrgb.OpenRGB"; what: "One place for the lighting of your mouse, keyboard and other devices" }
+
     SectionLabel { text: "Related settings" }
     SettingCard { icon: "input-keyboard-symbolic"; title: "Keyboard"; description: "Layouts, repeat delay, NumLock"; clickable: true; onClicked: app.go("keyboard") }
     SettingCard { requires: "kde"; icon: "preferences-desktop-cursors"; title: "Mouse pointer"; description: "Cursor theme and size"; clickable: true; onClicked: app.go("themes") }

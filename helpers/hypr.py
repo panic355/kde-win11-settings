@@ -13,13 +13,16 @@ loads our file (the app only runs that when you press the button for it).
   hypr.py monitor NAME MODE POS SCALE TRANSFORM VRR [save]
   hypr.py wallpapers                              → JSON: per monitor { name, x, y, w, h, path, fit }
   hypr.py wallpaper MONITORS PATH FIT [save]      MONITORS: comma separated, or * for all
-  hypr.py nightlight on|off TEMP
+  hypr.py nightlight on|off TEMP [START END]      START/END like 21:00 07:00: on a schedule (hyprsunset.conf)
   hypr.py smarttab on|off                         Super taps hide/restore a fullscreen game (super-tap.py)
   hypr.py smarttab-fallback KIND VALUE            what Super does otherwise: exec CMD | dispatch LUA | none -
   hypr.py include
   hypr.py look-get | look JSON | look-reset general.col.active_border   window look (gaps, corners, blur…)
   hypr.py cursor THEME SIZE
   hypr.py notifications-start swaync              start it now and at login (for Do not disturb)
+  hypr.py printscreen on|off                      Print Screen → hyprshot (region; Shift: screen; Alt: window)
+  hypr.py autostart on|off                        run the XDG startup apps when Hyprland starts
+  hypr.py idle '{"lock":300,"screenOff":600,"sleep":0}'   seconds, 0 = never (hypridle.conf, hyprlock)
 Keyboard and mouse options (input.py uses set_input) are kept in the same state and file.
 """
 import fcntl, glob, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
@@ -98,6 +101,7 @@ def lua_str(s):
 
 
 SUPER_TAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "super-tap.py")
+AUTOSTART = os.path.join(os.path.dirname(os.path.abspath(__file__)), "autostart.py")
 SMART_KEY = "SUPER + Super_L"
 
 
@@ -172,7 +176,8 @@ def set_input(opts):
 # ---- window look (Personalization) ---------------------------------------------------------------
 COLOR = r"rgba?\([0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\)"
 LOOK_KEYS = {("general", "gaps_in"): int, ("general", "gaps_out"): int, ("general", "col", "active_border"): "color",
-             ("decoration", "rounding"): int, ("decoration", "blur", "enabled"): bool, ("animations", "enabled"): bool}
+             ("decoration", "rounding"): int, ("decoration", "blur", "enabled"): bool, ("animations", "enabled"): bool,
+             ("general", "layout"): ("dwindle", "master", "scrolling"), ("input", "follow_mouse"): int}
 # Hyprland's own defaults, for turning one of ours off when your config doesn't load our file
 LOOK_DEFAULTS = {("general", "col", "active_border"): {"colors": ["rgba(33ccffee)", "rgba(00ff99ee)"], "angle": 45}}
 
@@ -200,7 +205,10 @@ def check_look(opts):
         t = LOOK_KEYS.get(path)
         if t is None:
             raise ValueError("unknown option: " + ".".join(path))
-        if t == "color":
+        if isinstance(t, tuple):
+            if v not in t:
+                raise ValueError(".".join(path) + " must be one of " + ", ".join(t))
+        elif t == "color":
             if not (isinstance(v, str) and re.fullmatch(COLOR, v)):
                 raise ValueError("colors look like rgb(0078d4)")
         elif t is bool and not isinstance(v, bool) or t is int and (isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 100):
@@ -244,7 +252,8 @@ def look():
     return {"gapsIn": first(opt("general:gaps_in")), "gapsOut": first(opt("general:gaps_out")),
             "rounding": opt("decoration:rounding") or 0, "blur": bool(opt("decoration:blur:enabled")),
             "animations": bool(opt("animations:enabled")), "activeBorder": opt("general:col.active_border") or "",
-            "accentBorder": saved.get(("general", "col", "active_border"), "")}
+            "accentBorder": saved.get(("general", "col", "active_border"), ""),
+            "layout": opt("general:layout") or "dwindle", "followMouse": opt("input:follow_mouse")}
 
 
 # ---- cursor ----------------------------------------------------------------------------------------
@@ -264,6 +273,85 @@ def cursor_lines(st):
         return []
     return ["hl.env(%s, %s)" % (lua_str(k), lua_str(v)) for k, v in
             (("XCURSOR_THEME", c["theme"]), ("XCURSOR_SIZE", c["size"]), ("HYPRCURSOR_THEME", c["theme"]), ("HYPRCURSOR_SIZE", c["size"]))]
+
+
+# ---- screen off, lock and sleep (hypridle) ----------------------------------------------------------
+IDLE = os.path.join(HYPR, "hypridle.conf")
+LOCK_CONF = os.path.join(HYPR, "hyprlock.conf")
+HYPRLOCK_DEFAULT = """# Written by Settings (Fluent) because there was no hyprlock.conf; edit it as you like.
+background {
+    monitor =
+    color = rgba(20, 20, 24, 1.0)
+}
+label {
+    monitor =
+    text = $TIME
+    font_size = 72
+    color = rgba(255, 255, 255, 1.0)
+    position = 0, 120
+    halign = center
+    valign = center
+}
+input-field {
+    monitor =
+    size = 320, 52
+    outline_thickness = 2
+    placeholder_text = Password
+    fade_on_empty = false
+    position = 0, -40
+    halign = center
+    valign = center
+}
+"""
+
+
+def dpms_cmd(action):
+    if flavour() == "lua":
+        return "hyprctl dispatch 'hl.dsp.dpms({ action = \"%s\" })'" % action
+    return "hyprctl dispatch dpms " + action
+
+
+def idle_lines(idle):
+    lock, off, sleep = (int(idle.get(k) or 0) for k in ("lock", "screenOff", "sleep"))
+    if not (lock or off or sleep):
+        return []
+    lines = ["general {", "    lock_cmd = pidof hyprlock || hyprlock"]
+    if lock:
+        lines.append("    before_sleep_cmd = loginctl lock-session")
+    lines += ["    after_sleep_cmd = " + dpms_cmd("on"), "}"]
+    if lock:
+        lines += ["listener {", "    timeout = %d" % lock, "    on-timeout = loginctl lock-session", "}"]
+    if off:
+        lines += ["listener {", "    timeout = %d" % off, "    on-timeout = " + dpms_cmd("off"), "    on-resume = " + dpms_cmd("on"), "}"]
+    if sleep:
+        lines += ["listener {", "    timeout = %d" % sleep, "    on-timeout = systemctl suspend", "}"]
+    return lines
+
+
+def set_idle(changes):
+    st = load_state()
+    idle = dict(st.get("idle", {}))
+    for k, v in changes.items():
+        if k not in ("lock", "screenOff", "sleep") or not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 86400:
+            raise ValueError("bad idle setting " + str(k))
+        idle[k] = v
+    if idle.get("lock") and not shutil.which("hyprlock"):
+        raise RuntimeError("locking needs hyprlock")
+    if any(idle.values()) and not shutil.which("hypridle"):
+        raise RuntimeError("needs hypridle")
+    if idle.get("lock") and not os.path.exists(LOCK_CONF):
+        atomic_write(LOCK_CONF, HYPRLOCK_DEFAULT)
+    write_block(IDLE, idle_lines(idle))
+    # hypridle reads its config only when it starts
+    subprocess.run(["pkill", "-x", "hypridle"], capture_output=True)
+    for _ in range(20):
+        if not running("hypridle"):
+            break
+        time.sleep(0.1)
+    if any(idle.values()):
+        ensure_running("hypridle")
+    st["idle"] = idle
+    save_state(st)
 
 
 # ---- notification app (for Do not disturb) ------------------------------------------------------------
@@ -286,16 +374,34 @@ def smart_lines(st):
             % (lua_str(SMART_KEY), lua_str("python3 -I " + shlex.quote(SUPER_TAP)))]
 
 
+def print_lines(st):
+    """Print Screen → hyprshot: region, Shift+Print the whole screen (saved to Pictures and copied)."""
+    if not st.get("printScreen"):
+        return []
+    out = ["-- Print Screen opens screen capture (hyprshot)"]
+    for key, mode in (("Print", "region"), ("SHIFT + Print", "output"), ("ALT + Print", "window")):
+        out += ["hl.unbind(%s)" % lua_str(key),
+                'hl.bind(%s, hl.dsp.exec_cmd(%s), { description = "Screenshot (%s)" })' % (lua_str(key), lua_str("hyprshot -m " + mode), mode)]
+    return out
+
+
 def write_managed(st):
     """Regenerate our Hyprland config file from the saved state."""
     starts = []
     if st.get("wallpapers"):
         starts.append("pgrep -x hyprpaper >/dev/null || hyprpaper")
+    # a polkit agent, so password prompts (installs, network changes) work; Plasma runs its own
+    if os.path.exists("/usr/lib/polkit-kde-authentication-agent-1"):
+        starts.append("pgrep -f '[p]olkit-kde-authentication-agent-1|[h]yprpolkitagent|[p]olkit-gnome-authentication-agent' >/dev/null || /usr/lib/polkit-kde-authentication-agent-1")
+    if any(st.get("idle", {}).values()):
+        starts.append("pgrep -x hypridle >/dev/null || hypridle")
+    if st.get("autostart"):
+        starts.append("python3 -I " + shlex.quote(AUTOSTART) + " run")
     if st.get("notifications", {}).get("daemon") == "swaync":
         starts.append("pgrep -x swaync >/dev/null || swaync")
     nl = st.get("nightlight", {})
     if nl.get("on"):
-        starts.append("pgrep -x hyprsunset >/dev/null || hyprsunset -t %d" % int(nl.get("temp", 4500)))
+        starts.append("pgrep -x hyprsunset >/dev/null || hyprsunset" + ("" if nl.get("schedule") else " -t %d" % int(nl.get("temp", 4500))))
     lines = []
     if flavour() == "lua":
         lines.append("-- Written by Settings (Fluent): changes made in the app replace this file.")
@@ -312,6 +418,7 @@ def write_managed(st):
         if st.get("look"):
             lines.append("hl.config(%s)" % to_lua(st["look"]))
         lines += smart_lines(st)
+        lines += print_lines(st)
     else:
         lines.append("# Written by Settings (Fluent): changes made in the app replace this file.")
         for name, m in sorted(st.get("monitors", {}).items()):
@@ -475,17 +582,66 @@ def set_wallpaper(mons, path, fit, save):
 
 
 # ---- night light (hyprsunset) ---------------------------------------------------------------
-def nightlight(on, temp):
+SUNSET = os.path.join(HYPR, "hyprsunset.conf")
+
+
+def write_block(path, body):
+    """Replace only our marked block in a hyprlang file (added at the end if missing)."""
+    old = open(path).read() if os.path.exists(path) else ""
+    ours = "\n".join([BEGIN] + body + [END])
+    if BEGIN in old and END in old:
+        a = old.index(BEGIN); b = old.index(END) + len(END)
+        new = old[:a] + ours + old[b:]
+    else:
+        new = (old.rstrip("\n") + "\n\n" if old.strip() else "") + ours + "\n"
+    atomic_write(path, new)
+
+
+def hhmm(t):
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", t or "")
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        raise ValueError("times look like 21:00")
+    return "%d:%s" % (int(m.group(1)), m.group(2))
+
+
+def sunset_lines(nl):
+    """hyprsunset profiles: filter on from `start`, off from `end` (hyprsunset picks the right one
+    when it starts, and switches at those times)."""
+    sch = nl.get("schedule")
+    if not (nl.get("on") and sch):
+        return []
+    return ["profile {", "    time = " + sch["end"], "    identity = true", "}",
+            "profile {", "    time = " + sch["start"], "    temperature = %d" % int(nl["temp"]), "}"]
+
+
+def nightlight(on, temp, start=None, end=None):
     temp = max(1000, min(20000, int(temp)))
-    if on:
+    sch = {"start": hhmm(start), "end": hhmm(end)} if start and end else None
+    st = load_state()
+    was = st.get("nightlight", {}).get("schedule") if st.get("nightlight", {}).get("on") else None
+    nl = {"on": bool(on), "temp": temp}
+    if sch:
+        nl["schedule"] = sch
+    write_block(SUNSET, sunset_lines(nl))
+    if on and (sch or was):
+        # the schedule lives in hyprsunset.conf, which it only reads when it starts
+        subprocess.run(["pkill", "-x", "hyprsunset"], capture_output=True)
+        for _ in range(20):
+            if not running("hyprsunset"):
+                break
+            time.sleep(0.1)
+        ensure_running("hyprsunset", () if sch else ("-t", str(temp)))
+    elif on:
         if running("hyprsunset"):
             hyprctl("hyprsunset", "temperature", str(temp), check=True)
         else:
             ensure_running("hyprsunset", ("-t", str(temp)))
     elif running("hyprsunset"):
-        hyprctl("hyprsunset", "identity", check=True)
-    st = load_state()
-    st["nightlight"] = {"on": bool(on), "temp": temp}
+        if was:
+            subprocess.run(["pkill", "-x", "hyprsunset"], capture_output=True)
+        else:
+            hyprctl("hyprsunset", "identity", check=True)
+    st["nightlight"] = nl
     save_state(st)
 
 
@@ -578,12 +734,17 @@ def state():
     return {"flavour": flavour(), "main": main, "managed": managed(), "included": inc,
             "hasSaved": bool(st.get("monitors") or st.get("wallpapers") or st.get("nightlight", {}).get("on")
                              or st.get("smartTab", {}).get("enabled") or st.get("input") or st.get("look")
-                             or st.get("cursor") or st.get("notifications")),
+                             or st.get("cursor") or st.get("notifications") or st.get("autostart")
+                             or any(st.get("idle", {}).values()) or st.get("printScreen")),
             "hyprpaper": {"installed": bool(shutil.which("hyprpaper")), "running": running("hyprpaper")},
             "hyprsunset": {"installed": bool(shutil.which("hyprsunset")), "running": running("hyprsunset")},
             "nightlight": st.get("nightlight", {"on": False, "temp": 4500}),
             "smartTab": dict(st.get("smartTab", {}), shells=shells(), parked=parked_info()),
-            "otherWallpapers": other_wallpapers()}
+            "otherWallpapers": other_wallpapers(), "autostart": bool(st.get("autostart")),
+            "idle": dict({"lock": 0, "screenOff": 0, "sleep": 0}, **st.get("idle", {})),
+            "hypridle": {"installed": bool(shutil.which("hypridle")), "running": running("hypridle")},
+            "hyprlock": {"installed": bool(shutil.which("hyprlock"))},
+            "printScreen": bool(st.get("printScreen")), "hyprshot": bool(shutil.which("hyprshot"))}
 
 
 def parked_info():
@@ -643,8 +804,8 @@ def run(argv):
             print(json.dumps(wallpapers()))
         elif cmd == "wallpaper" and len(argv) in (5, 6):
             set_wallpaper(argv[2], argv[3], argv[4], len(argv) == 6 and argv[5] == "save")
-        elif cmd == "nightlight" and len(argv) == 4 and argv[2] in ("on", "off"):
-            nightlight(argv[2] == "on", argv[3])
+        elif cmd == "nightlight" and len(argv) in (4, 6) and argv[2] in ("on", "off"):
+            nightlight(argv[2] == "on", argv[3], *argv[4:6])
         elif cmd == "smarttab" and len(argv) == 3 and argv[2] in ("on", "off"):
             smarttab(argv[2] == "on")
         elif cmd == "smarttab-fallback" and len(argv) in (4, 5):
@@ -662,6 +823,30 @@ def run(argv):
             reset_look(argv[2])
         elif cmd == "cursor" and len(argv) == 4:
             set_cursor(argv[2], argv[3])
+        elif cmd == "idle" and len(argv) == 3:
+            o = json.loads(argv[2])
+            if not isinstance(o, dict):
+                raise ValueError("idle settings must be a JSON object")
+            set_idle(o)
+        elif cmd == "printscreen" and len(argv) == 3 and argv[2] in ("on", "off"):
+            if flavour() != "lua":
+                raise RuntimeError("needs Hyprland 0.55 or newer (Lua config)")
+            if argv[2] == "on" and not shutil.which("hyprshot"):
+                raise RuntimeError("needs hyprshot")
+            st = load_state()
+            st["printScreen"] = argv[2] == "on"
+            save_state(st)
+            if st["printScreen"]:
+                live_reload(print_lines(st))
+            else:
+                for k in ("Print", "SHIFT + Print", "ALT + Print"):
+                    hyprctl("eval", "hl.unbind(%s)" % lua_str(k), check=True)
+                if included():
+                    hyprctl("reload", "config-only", check=True)
+        elif cmd == "autostart" and len(argv) == 3 and argv[2] in ("on", "off"):
+            st = load_state()
+            st["autostart"] = argv[2] == "on"
+            save_state(st)
         elif cmd == "notifications-start" and len(argv) == 3:
             notifications_start(argv[2])
         else:
