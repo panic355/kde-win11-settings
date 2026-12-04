@@ -51,6 +51,18 @@ Page {
         }
     }
     Connections { target: desk; function onKindChanged() { p.loadLook() } }
+    // illogical-impulse makes its colors (Material You) from the wallpaper and rewrites KDE's
+    // color scheme each time: light/dark and accent go through its own switcher instead
+    readonly property bool ii: desk.isHyprland && !!desk.hypr.ii && desk.hypr.ii.active === true
+    property string iiBusy: ""
+    function iiColors(mode, accent) {
+        lookError = ""; iiBusy = mode ? "mode" : "accent"
+        sh.run(desk.hyprHelper + " ii-colors " + sh.q(mode || "-") + " " + sh.q(accent || "-"), (o, code, err) => {
+            iiBusy = ""
+            if (code !== 0) lookError = (err || o).trim() || "exit code " + code
+            desk.refreshHypr(); p.load()
+        })
+    }
     function load() {
         // The tool's output is translated (" * BreezeDark (nuværende farvetema)"), so ask for
         // the untranslated text and drop any trailing "(…)" note.
@@ -72,7 +84,24 @@ Page {
     InfoBar { visible: p.lookError !== ""; severity: "error"; title: "Couldn't change that"; message: p.lookError }
     function isDarkScheme(s) { return /dark/i.test(s) }
 
+    InfoBar {
+        visible: p.ii
+        title: "illogical-impulse makes your colors"
+        message: "It picks them from your wallpaper (Material You). Light or dark and the accent color are set through it here."
+    }
     SettingCard {
+        visible: p.ii
+        icon: "lighttable-symbolic"; title: "Choose your mode"
+        description: p.iiBusy === "mode" ? "Making new colors…" : "Light or dark, for illogical-impulse and your apps"
+        FCombo {
+            enabled: p.iiBusy === ""
+            model: ["Light", "Dark"]
+            currentIndex: desk.hypr.ii && desk.hypr.ii.mode === "light" ? 0 : 1
+            onActivated: i => { theme.dark = i === 1; p.iiColors(i === 0 ? "light" : "dark", null) }
+        }
+    }
+    SettingCard {
+        visible: !p.ii
         icon: "lighttable-symbolic"; title: "Choose your mode"
         description: desk.isKde || desk.kind === "" ? "Change the colors that appear in KDE and your apps" : "Change the colors of your apps"
         FCombo {
@@ -86,6 +115,7 @@ Page {
     }
     ExpanderCard {
         id: schemeExp
+        visible: !p.ii
         icon: "fill-color-symbolic"; title: "Color scheme"; description: p.scheme
         Repeater {
             model: p.schemes
@@ -121,8 +151,9 @@ Page {
                     model: p.accentPalette
                     Swatch {
                         swatch: modelData
-                        selected: p.accent.toLowerCase() === modelData
+                        selected: p.ii ? (desk.hypr.ii.accent || "").toLowerCase().replace(/^#?/, "#") === modelData : p.accent.toLowerCase() === modelData
                         onClicked: {
+                            if (p.ii) { p.iiColors(null, modelData); if (p.look.accentBorder) p.hyprLook("look " + sh.q(JSON.stringify(p.borderColor(modelData)))); return }
                             p.accent = modelData
                             theme.accentOverride = modelData
                             sh.run("plasma-apply-colorscheme --accent-color " + sh.q(modelData), null)
@@ -133,8 +164,9 @@ Page {
             }
         }
         SettingCard {
-            indent: true; title: "Reset to color scheme's accent"
-            FButton { text: "Reset"; onClicked: { sh.run("kwriteconfig6 --file kdeglobals --group General --key AccentColor --delete; plasma-apply-colorscheme " + sh.q(p.scheme === "BreezeDark" ? "BreezeLight" : "BreezeDark") + " && plasma-apply-colorscheme " + sh.q(p.scheme), () => p.load()); theme.accentOverride = "transparent" } }
+            indent: true; title: p.ii ? "Use the wallpaper's color" : "Reset to color scheme's accent"
+            FButton { text: "Reset"; onClicked: {
+                if (p.ii) { p.iiColors(null, "clear"); return } sh.run("kwriteconfig6 --file kdeglobals --group General --key AccentColor --delete; plasma-apply-colorscheme " + sh.q(p.scheme === "BreezeDark" ? "BreezeLight" : "BreezeDark") + " && plasma-apply-colorscheme " + sh.q(p.scheme), () => p.load()); theme.accentOverride = "transparent" } }
         }
     }
     SettingCard { visible: !desk.isHyprland; requires: "kde"; icon: "window-symbolic"; title: "Show accent color on title bars"; description: "Use the accent color on window title bars and borders"; external: true; clickable: true; onClicked: sh.kcm("kcm_colors") }

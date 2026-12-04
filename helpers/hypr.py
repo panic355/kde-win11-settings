@@ -21,6 +21,7 @@ loads our file (the app only runs that when you press the button for it).
   hypr.py cursor THEME SIZE
   hypr.py notifications-start swaync              start it now and at login (for Do not disturb)
   hypr.py printscreen on|off                      Print Screen → hyprshot (region; Shift: screen; Alt: window)
+  hypr.py ii-colors MODE|- ACCENT|clear|-             illogical-impulse: light/dark, accent (its switcher)
   hypr.py autostart on|off                        run the XDG startup apps when Hyprland starts
   hypr.py idle '{"lock":300,"screenOff":600,"sleep":0}'   seconds, 0 = never (hypridle.conf, hyprlock)
 Keyboard and mouse options (input.py uses set_input) are kept in the same state and file.
@@ -328,7 +329,82 @@ def idle_lines(idle):
     return lines
 
 
+II_IDLE_CMDS = {"lock": ("loginctl lock-session", None),
+                "screenOff": ("hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'", "hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'"),
+                "sleep": ("systemctl suspend || loginctl suspend", None)}
+OFF = "#kws-off "        # how a timer turned to "Never" is kept (commented out, to come back later)
+
+
+def idle_kind(block):
+    t = "\n".join(block)
+    return "screenOff" if "dpms" in t else "sleep" if "suspend" in t else "lock" if "lock-session" in t or "lock" in t else None
+
+
+def idle_blocks(lines):
+    """[(start, end, kind)] for each listener { … } (also ones commented out by us)."""
+    out, i = [], 0
+    while i < len(lines):
+        if re.match(r"^\s*(%s)?\s*listener\s*\{" % re.escape(OFF), lines[i]):
+            j = i
+            while j < len(lines) and not re.match(r"^\s*(%s)?\s*\}" % re.escape(OFF), lines[j]):
+                j += 1
+            out.append((i, j, idle_kind(lines[i:j + 1])))
+            i = j
+        i += 1
+    return out
+
+
+def ii_idle_state():
+    lines = open(IDLE).read().splitlines() if os.path.exists(IDLE) else []
+    out = {"lock": 0, "screenOff": 0, "sleep": 0}
+    for a, b, kind in idle_blocks(lines):
+        if kind and not lines[a].lstrip().startswith(OFF.strip()):
+            m = next((re.search(r"timeout\s*=\s*(\d+)", l) for l in lines[a:b + 1] if re.search(r"^\s*timeout\s*=", l)), None)
+            if m:
+                out[kind] = int(m.group(1))
+    return out
+
+
+def set_idle_ii(idle):
+    """Edit ii's own hypridle.conf timers in place (its lock is its own Quickshell lock)."""
+    text = open(IDLE).read() if os.path.exists(IDLE) else ""
+    if BEGIN in text and END in text:          # an earlier block of ours: not wanted next to ii's
+        text = (text[:text.index(BEGIN)] + text[text.index(END) + len(END):]).rstrip("\n") + "\n"
+    lines = text.splitlines()
+    done = set()
+    for a, b, kind in reversed(idle_blocks(lines)):
+        if kind not in idle or kind in done:
+            continue
+        done.add(kind)
+        v = idle[kind]
+        block = [l[len(OFF):] if l.startswith(OFF) else l for l in lines[a:b + 1]]
+        if v:
+            block = [re.sub(r"^(\s*timeout\s*=\s*)\d+.*$", r"\g<1>%d # %s" % (v, "%d min" % (v // 60) if v % 60 == 0 else "%d s" % v), l) for l in block]
+        else:
+            block = [OFF + l for l in block]
+        lines[a:b + 1] = block
+    for kind, v in idle.items():              # a timer ii's file doesn't have yet
+        if v and kind not in done:
+            on, back = II_IDLE_CMDS[kind]
+            lines += ["", "listener {", "    timeout = %d" % v, "    on-timeout = " + on] + (["    on-resume = " + back] if back else []) + ["}"]
+    atomic_write(IDLE, "\n".join(lines) + "\n")
+
+
 def set_idle(changes):
+    if ii_active() and os.path.exists(IDLE):
+        idle = ii_idle_state()
+        for k, v in changes.items():
+            if k not in idle or not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 86400:
+                raise ValueError("bad idle setting " + str(k))
+            idle[k] = v
+        set_idle_ii(idle)
+        subprocess.run(["pkill", "-x", "hypridle"], capture_output=True)
+        for _ in range(20):
+            if not running("hypridle"):
+                break
+            time.sleep(0.1)
+        ensure_running("hypridle")
+        return
     st = load_state()
     idle = dict(st.get("idle", {}))
     for k, v in changes.items():
@@ -404,8 +480,13 @@ def write_managed(st):
     if st.get("notifications", {}).get("daemon") == "swaync":
         starts.append("pgrep -x swaync >/dev/null || swaync")
     nl = st.get("nightlight", {})
-    if nl.get("on"):
+    if nl.get("ii"):        # ii starts hyprsunset and runs the schedule; "always on" is set after it
+        if nl.get("on") and not nl.get("schedule"):
+            starts.append("sleep 5; hyprctl hyprsunset temperature %d" % int(nl.get("temp", 4500)))
+    elif nl.get("on"):
         starts.append("pgrep -x hyprsunset >/dev/null || hyprsunset" + ("" if nl.get("schedule") else " -t %d" % int(nl.get("temp", 4500))))
+    if st.get("cursor"):    # Hyprland's own cursor too (ii's startup sets its Bibata otherwise)
+        starts.append("hyprctl setcursor %s %d" % (shlex.quote(st["cursor"]["theme"]), int(st["cursor"]["size"])))
     lines = []
     if flavour() == "lua":
         lines.append("-- Written by Settings (Fluent): changes made in the app replace this file.")
@@ -598,6 +679,71 @@ def ii_wallpaper():
         return ""
 
 
+def switchwall(*args):
+    """Run ii's switchwall.sh. Its background jobs (an "upscale?" notification that waits for
+    you…) keep running after it exits: wait only for the script. → (exit code or None, stderr)"""
+    with tempfile.TemporaryFile() as err:
+        pr = subprocess.Popen(["bash", SWITCHWALL, *args], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
+        try:
+            code = pr.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            code = None
+        err.seek(0)
+        return code, err.read().decode(errors="replace").strip()
+
+
+# ---- illogical-impulse: settings it owns go through its own config / tools ----------------------
+def ii_active():
+    """ii's shell runs (and has its tools): it, not the app, manages colors, night light, idle."""
+    return os.path.isfile(SWITCHWALL) and ii_running()
+
+
+def ii_config():
+    try:
+        c = json.load(open(II_CONFIG))
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def ii_set(changes):
+    """Write dotted keys into ii's config.json (it watches the file and applies them live)."""
+    c = ii_config()
+    if not c:
+        raise RuntimeError("can't read illogical-impulse's config.json")
+    for dotted, v in changes.items():
+        d = c
+        keys = dotted.split(".")
+        for k in keys[:-1]:
+            d = d.setdefault(k, {})
+            if not isinstance(d, dict):
+                raise RuntimeError("unexpected value at " + dotted)
+        d[keys[-1]] = v
+    atomic_write(II_CONFIG, json.dumps(c, indent=4, ensure_ascii=False) + "\n")
+
+
+def ii_mode():
+    r = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"], capture_output=True, text=True)
+    return "dark" if "dark" in r.stdout else "light"
+
+
+def ii_colors(mode=None, accent=None):
+    """Light/dark and accent through ii's switcher (it regenerates its Material You colors)."""
+    args = []
+    if mode:
+        if mode not in ("dark", "light"):
+            raise ValueError("mode is dark or light")
+        args += ["--mode", mode]
+    if accent is not None:
+        if accent != "clear" and not re.fullmatch(r"#?[0-9A-Fa-f]{6}", accent):
+            raise ValueError("accent looks like #0078d4")
+        args += ["--color", accent]
+    code, msg = switchwall(*(args + ["--noswitch"]))
+    if code not in (0, None):
+        raise RuntimeError("illogical-impulse couldn't change it" + (": " + msg.splitlines()[-1] if msg else ""))
+
+
 def set_wallpaper(mons, path, fit, save):
     if fit not in FITS:
         raise ValueError("fit must be one of " + ", ".join(FITS))
@@ -608,15 +754,7 @@ def set_wallpaper(mons, path, fit, save):
         # one picture for every screen; ii also makes its colors from it
         # its background jobs (an "upscale?" notification that waits for you…) keep running after
         # it exits: don't wait on them, only on the script, then check what ii now uses
-        with tempfile.TemporaryFile() as err:
-            pr = subprocess.Popen(["bash", SWITCHWALL, "--image", img], stdin=subprocess.DEVNULL,
-                                  stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
-            try:
-                code = pr.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                code = None
-            err.seek(0)
-            msg = err.read().decode(errors="replace").strip()
+        code, msg = switchwall("--image", img)
         if ii_wallpaper() != img and code != 0:
             raise RuntimeError("illogical-impulse couldn't set it" + (": " + msg.splitlines()[-1] if msg else ""))
         if save:   # its own entry: the hyprpaper wallpapers stay for when ii isn't there
@@ -677,9 +815,51 @@ def sunset_lines(nl):
             "profile {", "    time = " + sch["start"], "    temperature = %d" % int(nl["temp"]), "}"]
 
 
+def hhmm2(t):
+    h, m = hhmm(t).split(":")
+    return "%02d:%s" % (int(h), m)
+
+
+def hyprsunset_temp():
+    """The temperature hyprsunset applies now (6000 = no filter), or None."""
+    out = hyprctl("hyprsunset", "temperature") if running("hyprsunset") else ""
+    m = re.search(r"\d+", out or "")
+    return int(m.group()) if m else None
+
+
+def nightlight_ii(on, temp, sch):
+    """ii runs its own night light (automatic between two times); it only acts in automatic
+    mode, so "always on" is ours: automatic off, and the temperature set directly."""
+    night = {"light.night.colorTemperature": temp, "light.night.automatic": bool(on and sch)}
+    if sch:
+        night.update({"light.night.from": hhmm2(sch["start"]), "light.night.to": hhmm2(sch["end"])})
+    ii_set(night)
+    if on and not sch:
+        if not running("hyprsunset"):
+            ensure_running("hyprsunset")
+        hyprctl("hyprsunset", "temperature", str(temp), check=True)
+    elif not on and running("hyprsunset"):
+        hyprctl("hyprsunset", "identity", check=True)
+
+
+def ii_night_state():
+    n = ii_config().get("light", {}).get("night", {})
+    temp = int(n.get("colorTemperature") or 5000)
+    if n.get("automatic"):
+        return {"on": True, "temp": temp, "schedule": {"start": n.get("from", "19:00"), "end": n.get("to", "06:30")}, "ii": True}
+    t = hyprsunset_temp()
+    return {"on": bool(t and t < 6000), "temp": temp, "ii": True}
+
+
 def nightlight(on, temp, start=None, end=None):
     temp = max(1000, min(20000, int(temp)))
     sch = {"start": hhmm(start), "end": hhmm(end)} if start and end else None
+    if ii_active():
+        nightlight_ii(on, temp, sch)
+        st = load_state()
+        st["nightlight"] = dict({"on": bool(on), "temp": temp, "ii": True}, **({"schedule": sch} if sch else {}))
+        save_state(st)
+        return
     st = load_state()
     was = st.get("nightlight", {}).get("schedule") if st.get("nightlight", {}).get("on") else None
     nl = {"on": bool(on), "temp": temp}
@@ -794,6 +974,7 @@ def state():
     main = main_config()
     inc = os.path.exists(main) and "kde-win11-settings" in open(main, errors="replace").read()
     st = load_state()
+    ii = ii_active()
     return {"flavour": flavour(), "main": main, "managed": managed(), "included": inc,
             "hasSaved": bool(st.get("monitors") or st.get("wallpapers") or st.get("nightlight", {}).get("on")
                              or st.get("smartTab", {}).get("enabled") or st.get("input") or st.get("look")
@@ -801,11 +982,13 @@ def state():
                              or any(st.get("idle", {}).values()) or st.get("printScreen")),
             "hyprpaper": {"installed": bool(shutil.which("hyprpaper")), "running": running("hyprpaper")},
             "hyprsunset": {"installed": bool(shutil.which("hyprsunset")), "running": running("hyprsunset")},
-            "nightlight": st.get("nightlight", {"on": False, "temp": 4500}),
+            "nightlight": ii_night_state() if ii else st.get("nightlight", {"on": False, "temp": 4500}),
+            "ii": {"active": ii, "mode": ii_mode() if ii else "", "accent": ii_config().get("appearance", {}).get("palette", {}).get("accentColor", "") if ii else "",
+                   "inConfig": ii_in_config()},
             "smartTab": dict(st.get("smartTab", {}), shells=shells(), parked=parked_info()),
             "otherWallpapers": other_wallpapers(), "autostart": bool(st.get("autostart")),
             "shellWallpaper": shell_wallpaper(),
-            "idle": dict({"lock": 0, "screenOff": 0, "sleep": 0}, **st.get("idle", {})),
+            "idle": ii_idle_state() if ii and os.path.exists(IDLE) else dict({"lock": 0, "screenOff": 0, "sleep": 0}, **st.get("idle", {})),
             "hypridle": {"installed": bool(shutil.which("hypridle")), "running": running("hypridle")},
             "hyprlock": {"installed": bool(shutil.which("hyprlock"))},
             "printScreen": bool(st.get("printScreen")), "hyprshot": bool(shutil.which("hyprshot"))}
@@ -820,8 +1003,27 @@ def parked_info():
 
 
 def include():
+    """Add (or move) the line that loads our file. With illogical-impulse it goes before ii's
+    shellOverrides, so ii's own settings (Game mode…) still win over ours."""
     main = main_config()
     text = open(main).read() if os.path.exists(main) else ""
+    lines = text.split("\n")
+    over = next((i for i, l in enumerate(lines) if "shellOverrides" in l and "require" in l and not l.lstrip().startswith("--")), None)
+    ours = [i for i, l in enumerate(lines) if l.strip() == include_line()]
+    if ours and (over is None or ours[0] < over):
+        return
+    if ours and over is not None:              # loaded after ii's overrides: move it above them
+        i = ours[0]
+        drop = {i} | ({i - 1} if i > 0 and "Settings (Fluent)" in lines[i - 1] else set())
+        lines = [l for k, l in enumerate(lines) if k not in drop]
+        while lines and lines[-1] == "" and len(lines) > 1 and lines[-2] == "":
+            lines.pop()
+        over = next(i for i, l in enumerate(lines) if "shellOverrides" in l and "require" in l and not l.lstrip().startswith("--"))
+        while over > 0 and lines[over - 1].lstrip().startswith("--"):
+            over -= 1                          # above its "-- Shell overrides --" heading
+        lines[over:over] = ["-- Settings (Fluent): monitors, wallpaper and night light set in the app", include_line(), ""]
+        atomic_write(main, "\n".join(lines))
+        return
     if "kde-win11-settings" in text:
         return
     if not os.path.exists(managed()):
@@ -907,6 +1109,8 @@ def run(argv):
                     hyprctl("eval", "hl.unbind(%s)" % lua_str(k), check=True)
                 if included():
                     hyprctl("reload", "config-only", check=True)
+        elif cmd == "ii-colors" and len(argv) == 4:
+            ii_colors(argv[2] if argv[2] != "-" else None, argv[3] if argv[3] != "-" else None)
         elif cmd == "autostart" and len(argv) == 3 and argv[2] in ("on", "off"):
             st = load_state()
             st["autostart"] = argv[2] == "on"

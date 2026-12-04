@@ -44,11 +44,12 @@ Page {
     SettingCard {
         id: dnd
         icon: "notifications-disabled-symbolic"; title: "Do not disturb"
-        readonly property string appName: !p.notif ? "" : ({ plasma: "Plasma", swaync: "SwayNC", dunst: "dunst", mako: "mako" })[p.notif.app] || ""
+        readonly property string appName: !p.notif ? "" : ({ plasma: "Plasma", ii: "illogical-impulse", swaync: "SwayNC", dunst: "dunst", mako: "mako" })[p.notif.app] || ""
         readonly property bool hasSwaync: !!p.notif && p.notif.installed.indexOf("swaync") >= 0
         readonly property var inst: installer.state["SwayNC"] || {}
         description: p.notifError ? "Couldn't change it: " + p.notifError
                    : !p.notif ? ""
+                   : p.notif.app === "ii" ? "illogical-impulse shows your notifications. Its Do not disturb is in its sidebar (the bell in quick settings)."
                    : dnd.appName ? "Hide notification pop-ups. They still go to " + (p.notif.app === "plasma" ? "the notification history" : dnd.appName) + "."
                    : dnd.inst.busy ? "Installing SwayNC…"
                    : dnd.inst.error ? "Couldn't install SwayNC: " + dnd.inst.error
@@ -56,8 +57,13 @@ Page {
                                        + (dnd.hasSwaync ? "SwayNC is installed: start it here and it starts with Hyprland from now on."
                                                          : "Install SwayNC to see them, with do not disturb.")
                    : "No notification app is running"
+        FButton {
+            visible: !!p.notif && p.notif.app === "ii"
+            text: "Open the sidebar"
+            onClicked: sh.run("qs -c ii ipc call sidebarRight open", null)
+        }
         Toggle {
-            visible: !!p.notif && p.notif.app !== ""
+            visible: !!p.notif && p.notif.app !== "" && p.notif.settable !== false
             accessibleName: "Do not disturb"
             enabled: !p.notifBusy
             checked: !!p.notif && p.notif.dnd

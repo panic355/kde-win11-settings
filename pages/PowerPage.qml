@@ -46,6 +46,8 @@ Page {
     // ---- Hyprland: screen off / lock / sleep through hypridle (+ hyprlock) ----
     property string idleError: ""
     readonly property var idle: desk.hypr.idle || ({})
+    // illogical-impulse brings its own lock screen and hypridle timers; the app edits those
+    readonly property bool iiLock: !!desk.hypr.ii && desk.hypr.ii.active === true
     readonly property var idleTimes: [["Never", 0], ["1 minute", 60], ["2 minutes", 120], ["3 minutes", 180], ["5 minutes", 300], ["10 minutes", 600],
                                       ["15 minutes", 900], ["20 minutes", 1200], ["30 minutes", 1800], ["45 minutes", 2700], ["1 hour", 3600], ["2 hours", 7200]]
     function idleIndex(v) { const i = idleTimes.findIndex(t => t[1] === v); return i >= 0 ? i : 0 }
@@ -63,7 +65,7 @@ Page {
     SettingCard {
         id: idleInstall
         readonly property bool needIdle: !!desk.hypr.hypridle && !desk.hypr.hypridle.installed
-        readonly property bool needLock: !!desk.hypr.hyprlock && !desk.hypr.hyprlock.installed
+        readonly property bool needLock: !p.iiLock && !!desk.hypr.hyprlock && !desk.hypr.hyprlock.installed
         readonly property var inst: installer.state["hypridle"] || {}
         visible: desk.isHyprland && (needIdle || needLock)
         icon: "data-warning"; title: needIdle ? "Needs hypridle" : "Locking needs hyprlock"
@@ -82,9 +84,10 @@ Page {
         SettingCard {
             required property var modelData
             icon: modelData[2]; title: modelData[1]
-            readonly property bool blocked: !desk.hypr.hypridle || !desk.hypr.hypridle.installed || (modelData[3] && !(desk.hypr.hyprlock && desk.hypr.hyprlock.installed))
+            readonly property bool blocked: !desk.hypr.hypridle || !desk.hypr.hypridle.installed || (modelData[3] && !p.iiLock && !(desk.hypr.hyprlock && desk.hypr.hyprlock.installed))
             enabled: !blocked
-            description: modelData[0] === "lock" ? "Also locks before the computer sleeps" : ""
+            description: modelData[0] === "lock" ? (p.iiLock ? "illogical-impulse's lock screen · also locks before sleep" : "Also locks before the computer sleeps")
+                       : p.iiLock && modelData[0] === "screenOff" ? "illogical-impulse's timers, changed in its hypridle.conf" : ""
             FCombo {
                 model: p.idleTimes.map(t => t[0])
                 currentIndex: p.idleIndex(p.idle[modelData[0]] || 0)

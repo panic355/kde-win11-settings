@@ -72,7 +72,8 @@ Page {
     ExpanderCard {
         requires: "hyprland"; visible: desk.isHyprland
         icon: "window-symbolic"; title: "Window look"
-        description: "Corners, space between windows, animations"
+        description: desk.hypr.ii && desk.hypr.ii.inConfig ? "Corners, space between windows, animations · illogical-impulse's own settings and Game mode come first"
+                                                          : "Corners, space between windows, animations"
         SettingCard {
             indent: true; title: "Window corners"
             FCombo {

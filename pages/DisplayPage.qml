@@ -388,6 +388,8 @@ Page {
         requires: "kde,hyprland"            // KWin's night light, or hyprsunset
         readonly property bool missing: !!(desk.isHyprland && desk.hypr.hyprsunset && !desk.hypr.hyprsunset.installed)
         description: missing ? "Needs hyprsunset, Hyprland's blue-light filter"
+                   : desk.hypr.nightlight && desk.hypr.nightlight.ii ? (!p.nightLight ? "illogical-impulse's night light · off"
+                       : p.nightMode === "times" ? "illogical-impulse's night light · on from " + p.nightStart + " to " + p.nightEnd : "illogical-impulse's night light · on")
                    : !p.nightLight ? "Use warmer colors to help block blue light"
                    : p.nightMode === "times" ? "On from " + p.nightStart + " to " + p.nightEnd
                    : p.nightMode === "sun" ? "On from sunset to sunrise" : "On"

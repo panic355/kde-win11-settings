@@ -193,16 +193,19 @@ Page {
         requires: "hyprland"
         icon: "camera-photo-symbolic"; title: "Use the Print Screen key to open screen capture"
         readonly property bool missing: !desk.hypr.hyprshot
+        // illogical-impulse already binds Print (screenshot to the clipboard): don't offer to replace it
+        readonly property bool iiPrint: !!desk.hypr.ii && desk.hypr.ii.inConfig === true && !desk.hypr.printScreen
         readonly property var inst: installer.state["hyprshot"] || {}
-        description: inst.busy ? "Installing hyprshot…" : inst.error ? "Couldn't install: " + inst.error
+        description: iiPrint ? "illogical-impulse already uses Print for screenshots (copied to the clipboard), so this stays off"
+                   : inst.busy ? "Installing hyprshot…" : inst.error ? "Couldn't install: " + inst.error
                    : missing ? "Needs hyprshot" : "Print: pick an area · Shift+Print: the whole screen · Alt+Print: a window. Saved to Pictures and copied."
         FButton {
-            visible: prtCard.missing; accent: true; enabled: !prtCard.inst.busy
+            visible: prtCard.missing && !prtCard.iiPrint; accent: true; enabled: !prtCard.inst.busy
             text: prtCard.inst.busy ? "Installing…" : "Install hyprshot"
             onClicked: installer.install({ name: "hyprshot", pkgs: "hyprshot", fp: "" }, ok => desk.refreshHypr())
         }
         Toggle {
-            visible: !prtCard.missing
+            visible: !prtCard.missing && !prtCard.iiPrint
             accessibleName: "Use the Print Screen key to open screen capture"
             checked: !!desk.hypr.printScreen
             onToggled: c => { p.error = ""; sh.run(desk.hyprHelper + " printscreen " + (c ? "on" : "off"), (o, code, err) => {

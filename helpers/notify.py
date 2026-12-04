@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Do not disturb, for whichever notification app is running.
 
-  notify.py get            → JSON { app, dnd, installed: [..] }   app: plasma | swaync | dunst | mako | ""
+  notify.py get            → JSON { app, dnd, settable, installed: [..] }   app: plasma | ii | swaync | dunst | mako | ""
   notify.py set on|off
 
 Plasma keeps it in plasmanotifyrc [DoNotDisturb] Until (a date; Plasma's notifications watch
@@ -26,7 +26,22 @@ def running(name):
     return subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0
 
 
+def owner():
+    """Name of the process that shows notifications (owns org.freedesktop.Notifications)."""
+    r = subprocess.run(["busctl", "--user", "--json=short", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                        "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", "org.freedesktop.Notifications"],
+                       capture_output=True, text=True, timeout=5)
+    try:
+        pid = json.loads(r.stdout)["data"][0]
+        return open("/proc/%d/cmdline" % pid, "rb").read().replace(b"\0", b" ").decode(errors="replace").strip()
+    except (ValueError, KeyError, IndexError, OSError, TypeError):
+        return ""
+
+
 def app():
+    # illogical-impulse's shell shows them itself (its Do not disturb lives in its sidebar)
+    if re.match(r"^(\S*/)?(qs|quickshell) (-c|--config) ii( |$)", owner()):
+        return "ii"
     for a in APPS:
         if running(a):
             return a
@@ -61,7 +76,7 @@ def get():
         dnd = run("dunstctl", "is-paused").lower() == "true"
     elif a == "mako":
         dnd = "do-not-disturb" in run("makoctl", "mode").split()
-    return {"app": a, "dnd": dnd, "installed": [x for x in APPS if shutil.which(x)]}
+    return {"app": a, "dnd": dnd, "settable": a != "ii", "installed": [x for x in APPS if shutil.which(x)]}
 
 
 def set_dnd(on):
@@ -75,6 +90,8 @@ def set_dnd(on):
         run("dunstctl", "set-paused", "true" if on else "false", check=True)
     elif a == "mako":
         run("makoctl", "mode", "-a" if on else "-r", "do-not-disturb", check=True)
+    elif a == "ii":
+        raise RuntimeError("illogical-impulse's Do not disturb is in its sidebar (no outside switch)")
     else:
         raise RuntimeError("no notification app is running")
 

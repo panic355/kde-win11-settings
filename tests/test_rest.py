@@ -127,6 +127,67 @@ with tempfile.TemporaryDirectory() as t:
     check("ii in your config: hyprpaper not started at login", "hyprpaper" not in open(os.path.join(t, "hypr", "kde-win11-settings.lua")).read())
     check("ii: state says so", h.shell_wallpaper() == "ii")
 
+# illogical-impulse: night light into its config, its own idle timers edited in place, include order
+with tempfile.TemporaryDirectory() as t:
+    os.makedirs(os.path.join(t, "hypr", "hyprland"))
+    main_lua = '-- ii\nrequire("hyprland.general")\n\n-- Shell overrides --\nrequire("hyprland.shellOverrides.main")\n\n-- Settings (Fluent): monitors, wallpaper and night light set in the app\npcall(require, "kde-win11-settings")\n'
+    open(os.path.join(t, "hypr", "hyprland.lua"), "w").write(main_lua)
+    open(os.path.join(t, "hypr", "hypridle.conf"), "w").write(
+        "$lock_cmd = hyprctl dispatch 'hl.dsp.global(\"quickshell:lock\")'\n\ngeneral {\n    lock_cmd = $lock_cmd\n}\n\n"
+        "listener {\n    timeout = 300 # 5mins\n    on-timeout = loginctl lock-session\n}\n\n"
+        "listener {\n    timeout = 600 # 10mins\n    on-timeout = hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'\n    on-resume = hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'\n}\n")
+    os.makedirs(os.path.join(t, "illogical-impulse"))
+    open(os.path.join(t, "illogical-impulse", "config.json"), "w").write(json.dumps({"light": {"night": {"automatic": True, "colorTemperature": 5000, "from": "19:00", "to": "06:30"}}, "bar": {"bottom": False}}, indent=4))
+    sw = os.path.join(t, "quickshell", "ii", "scripts", "colors", "switchwall.sh")
+    os.makedirs(os.path.dirname(sw)); log = os.path.join(t, "args")
+    open(sw, "w").write('#!/bin/bash\necho "$@" >> %s\n' % log)
+    h = load("hypr", t)
+    calls = []
+    h.ii_running = lambda: True
+    h.hyprctl = lambda *a, **k: calls.append(a) or ""
+    h.running = lambda name: name == "hyprsunset"
+    h.ensure_running = lambda name, args=(): calls.append(("start", name))
+    real_run = h.subprocess.run
+    h.subprocess.run = lambda cmd, *a, **k: (calls.append(tuple(cmd)) or h.subprocess.CompletedProcess(cmd, 1, "", "")) if cmd[0] == "pkill" else real_run(cmd, *a, **k)
+    h.nightlight(True, 4200, "20:30", "7:05")
+    n = json.load(open(os.path.join(t, "illogical-impulse", "config.json")))["light"]["night"]
+    check("ii night light: schedule into its config", n == {"automatic": True, "colorTemperature": 4200, "from": "20:30", "to": "07:05"})
+    check("ii night light: no hyprsunset.conf of ours", not os.path.exists(os.path.join(t, "hypr", "hyprsunset.conf")))
+    calls.clear()
+    h.nightlight(True, 3800)
+    n = json.load(open(os.path.join(t, "illogical-impulse", "config.json")))["light"]["night"]
+    check("ii always on: automatic off, temperature set", n["automatic"] is False and ("hyprsunset", "temperature", "3800") in calls)
+    check("ii always on survives login", "sleep 5; hyprctl hyprsunset temperature 3800" in open(os.path.join(t, "hypr", "kde-win11-settings.lua")).read())
+    calls.clear()
+    h.nightlight(False, 3800)
+    check("ii off: identity", ("hyprsunset", "identity") in calls)
+    check("other ii settings kept", json.load(open(os.path.join(t, "illogical-impulse", "config.json")))["bar"] == {"bottom": False})
+    check("ii idle read", h.ii_idle_state() == {"lock": 300, "screenOff": 600, "sleep": 0})
+    h.set_idle({"screenOff": 1200, "sleep": 1800})
+    idle = open(os.path.join(t, "hypr", "hypridle.conf")).read()
+    check("ii idle: its timer edited in place", "timeout = 1200 # 20 min" in idle and idle.count("listener {") == 3 and "general {" in idle and idle.count("general") == 1)
+    check("ii idle: missing sleep timer added", "systemctl suspend" in idle)
+    h.set_idle({"lock": 0})
+    check("ii idle: never = commented out", h.ii_idle_state()["lock"] == 0 and "#kws-off listener {" in open(os.path.join(t, "hypr", "hypridle.conf")).read())
+    h.set_idle({"lock": 600})
+    check("ii idle: back on", h.ii_idle_state() == {"lock": 600, "screenOff": 1200, "sleep": 1800} and "#kws-off" not in open(os.path.join(t, "hypr", "hypridle.conf")).read())
+    check("ii idle: hypridle restarted", ("start", "hypridle") in calls)
+    h.include()
+    lua = open(os.path.join(t, "hypr", "hyprland.lua")).read()
+    check("include moved above ii's shellOverrides", lua.count('pcall(require, "kde-win11-settings")') == 1
+          and lua.index('pcall(require, "kde-win11-settings")') < lua.index('require("hyprland.shellOverrides.main")')
+          and lua.index("-- Settings (Fluent)") < lua.index("-- Shell overrides --"))
+    h.include()
+    check("include stays put the second time", open(os.path.join(t, "hypr", "hyprland.lua")).read() == lua)
+    h.ii_colors("light", "#0078d4")
+    check("ii colors through its switcher", open(log).read().split("\n")[-2] == "--mode light --color #0078d4 --noswitch")
+    try:
+        h.ii_colors("pink", None); ok = False
+    except ValueError:
+        ok = True
+    check("ii colors: bad mode refused", ok)
+    h.subprocess.run = real_run
+
 # autostart.py in a scratch config/data folder
 with tempfile.TemporaryDirectory() as t:
     for d in ("conf/autostart", "sys/autostart", "data/applications"):
