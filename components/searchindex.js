@@ -255,6 +255,8 @@ var entries = [
     {"t": "Clipboard", "d": "Clipboard history and actions", "r": "system", "s": "", "p": ""},
     {"t": "Remote Desktop", "d": "Let other computers connect to this one (KRdp)", "r": "system", "s": "", "p": ""},
     {"t": "Startup apps", "d": "Apps that start when you sign in", "r": "system", "s": "", "p": ""},
+    {"t": "Save my current setup", "d": "Your Hyprland config and the app settings these setups replace, to switch back to later", "r": "themes", "s": "Saved setups", "p": ""},
+    {"t": "No saved setups yet", "d": "One is made automatically before a setup is installed", "r": "themes", "s": "Saved setups", "p": ""},
     {"t": "Get more themes", "d": "Browse the KDE Store", "r": "themes", "s": "Change theme", "p": ""},
     {"t": "Icons", "d": "", "r": "themes", "s": "Theme parts", "p": ""},
     {"t": "Mouse cursor", "d": "", "r": "themes", "s": "Theme parts", "p": ""},

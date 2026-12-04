@@ -652,7 +652,7 @@ def nightlight(on, temp, start=None, end=None):
 # ---- smart tab (super-tap.py) ----------------------------------------------------------------
 FALLBACKS = [   # what Super does when no game is fullscreen, in order of preference when guessing
     ("noctalia", "exec", "noctalia msg panel-toggle launcher"),
-    ("ii", "dispatch", 'hl.dsp.global("quickshell:searchToggleRelease")'),
+    ("ii", "exec", "qs -c ii ipc call search toggle"),        # illogical-impulse's own Super action
     ("fuzzel", "exec", "pkill fuzzel || fuzzel"),
     ("rofi", "exec", "pkill rofi || rofi -show drun"),
     ("wofi", "exec", "pkill wofi || wofi --show drun"),

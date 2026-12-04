@@ -74,7 +74,45 @@ Page {
         })
     }
     property string cursorError: ""
-    Component.onCompleted: load()
+
+    // ---- Hyprland setups (full dotfiles) and snapshots of your own (helpers/setups.py) ----
+    readonly property string setupsHelper: "python3 -I " + sh.q(decodeURIComponent(Qt.resolvedUrl("../helpers/setups.py").toString().replace(/^file:\/\//, "")))
+    property var setups: []
+    property var snaps: []
+    property string setupsBusy: ""        // what's running, shown on the page
+    property string setupsError: ""
+    property string setupsNote: ""
+    property string confirm: ""           // "install:ii" | "restore:<id>" | "delete:<id>"
+    function loadSetups() {
+        if (!desk.isHyprland) return
+        sh.run(setupsHelper + " list", o => { try { const d = JSON.parse(o); setups = d.setups; snaps = d.snapshots } catch (e) {} })
+    }
+    function setupsRun(what, args, note) {
+        setupsError = ""; setupsNote = ""; setupsBusy = what; confirm = ""
+        sh.run(setupsHelper + " " + args, (o, code, err) => {
+            setupsBusy = ""
+            if (code !== 0) setupsError = (err || o).trim() || "exit code " + code
+            else if (note) setupsNote = note
+            loadSetups(); desk.refreshHypr()
+        })
+    }
+    // the setup's own installer asks questions and for your password: run it in a terminal,
+    // after setups.py has saved everything it would replace
+    function installSetup(s) {
+        confirm = ""; setupsError = ""; setupsNote = ""
+        if (!installer.terminal) { setupsError = "No terminal app found to run the installer in"; return }
+        setupsBusy = "Installing " + s.name + " in " + (installer.terminalName || "a terminal") + "…"
+        const inner = setupsHelper + " prepare " + sh.q(s.id) + " && cd \"$(" + setupsHelper + " repo " + sh.q(s.id) + ")\" && ./setup install"
+                    + "; echo; printf 'Finished. Sign out and back in to start " + s.name + ". Press Enter to close.'; read _"
+        sh.run(installer.terminalAndWait(inner), (o, code) => {
+            setupsBusy = ""
+            setupsNote = "When it finished without errors, sign out and back in to start " + s.name + ". Your previous setup is saved below."
+            loadSetups(); desk.refreshHypr()
+        })
+    }
+    function when(t) { return Qt.formatDateTime(new Date(t * 1000), "d MMM yyyy, hh:mm") }
+    Connections { target: desk; function onKindChanged() { p.loadSetups() } }
+    Component.onCompleted: { load(); loadSetups() }
 
     function applyLaf(l) {
         curLaf = l.id
@@ -84,10 +122,71 @@ Page {
 
     // ---- current theme + preview grid (Win11 "Themes") ----
     InfoBar {
-        visible: !desk.supports("kde")
+        visible: !desk.supports("kde") && !desk.isHyprland
         title: "Global themes are part of KDE Plasma"
         message: "You're using " + desk.name + ", so only the icons and the mouse cursor can be changed here."
     }
+
+    // ---- Hyprland setups ----
+    SectionLabel { text: "Hyprland setups"; visible: desk.isHyprland; Layout.topMargin: 0 }
+    InfoBar { visible: desk.isHyprland && p.setupsBusy !== ""; title: "Working"; message: p.setupsBusy }
+    InfoBar { visible: desk.isHyprland && p.setupsError !== ""; severity: "error"; title: "That didn't work"; message: p.setupsError; FButton { text: "Dismiss"; onClicked: p.setupsError = "" } }
+    InfoBar { visible: desk.isHyprland && p.setupsNote !== ""; severity: "success"; title: "Done"; message: p.setupsNote; FButton { text: "Dismiss"; onClicked: p.setupsNote = "" } }
+    Repeater {
+        model: desk.isHyprland ? p.setups : []
+        SettingCard {
+            id: sc
+            required property var modelData
+            readonly property bool asking: p.confirm === "install:" + modelData.id
+            icon: "preferences-desktop-theme-global-symbolic"
+            title: modelData.name + "  ·  by " + modelData.author + (modelData.installed ? "  ·  installed" : "")
+            descriptionLines: 6
+            description: asking
+                ? "Its installer runs in a terminal and asks you questions and for your password. It installs many packages and replaces your Hyprland config"
+                  + " and other app settings, including KDE colors (kdeglobals), Dolphin, Konsole and fonts, which also changes how Plasma looks."
+                  + " Everything it replaces is saved first, and you can switch back below."
+                : modelData.description
+            FButton { visible: !sc.asking; text: "Project page"; onClicked: sh.launch("xdg-open " + sh.q(modelData.repo)) }
+            FButton {
+                visible: !sc.asking; accent: true; enabled: p.setupsBusy === ""
+                text: modelData.installed ? "Reinstall / update" : "Install"
+                onClicked: p.confirm = "install:" + modelData.id
+            }
+            FButton { visible: sc.asking; accent: true; text: "Save my setup and install"; onClicked: p.installSetup(modelData) }
+            FButton { visible: sc.asking; text: "Cancel"; onClicked: p.confirm = "" }
+        }
+    }
+    SectionLabel { text: "Saved setups"; visible: desk.isHyprland }
+    SettingCard {
+        visible: desk.isHyprland
+        icon: "document-save-symbolic"; title: "Save my current setup"
+        description: "Your Hyprland config and the app settings these setups replace, to switch back to later"
+        FButton { text: "Save"; enabled: p.setupsBusy === ""; onClicked: p.setupsRun("Saving your setup…", "snapshot " + sh.q("My setup"), "Saved.") }
+    }
+    Repeater {
+        model: desk.isHyprland ? p.snaps : []
+        SettingCard {
+            id: snc
+            required property var modelData
+            readonly property string ask: p.confirm.indexOf(":" + modelData.id) > 0 ? p.confirm.split(":")[0] : ""
+            icon: "document-revert-symbolic"
+            title: modelData.label
+            description: snc.ask === "restore" ? "Puts these files back and reloads Hyprland. What's there now is saved first. Sign out and back in afterwards."
+                       : snc.ask === "delete" ? "Delete this saved setup? This can't be undone."
+                       : p.when(modelData.created) + " · " + modelData.paths.length + (modelData.paths.length === 1 ? " folder or file" : " folders and files")
+            FButton { visible: snc.ask === ""; text: "Restore"; enabled: p.setupsBusy === ""; onClicked: p.confirm = "restore:" + modelData.id }
+            FButton { visible: snc.ask === ""; text: "Delete"; enabled: p.setupsBusy === ""; onClicked: p.confirm = "delete:" + modelData.id }
+            FButton {
+                visible: snc.ask !== ""; accent: true
+                text: snc.ask === "restore" ? "Restore" : "Delete"
+                onClicked: snc.ask === "restore"
+                    ? p.setupsRun("Restoring " + modelData.label + "…", "restore " + sh.q(modelData.id), "Restored " + modelData.label + ". Sign out and back in to finish switching.")
+                    : p.setupsRun("Deleting…", "delete " + sh.q(modelData.id), "")
+            }
+            FButton { visible: snc.ask !== ""; text: "Cancel"; onClicked: p.confirm = "" }
+        }
+    }
+    SettingCard { visible: desk.isHyprland && p.snaps.length === 0; title: "No saved setups yet"; description: "One is made automatically before a setup is installed" }
     HyprConfigBar {}
     InfoBar { visible: p.cursorError !== ""; severity: "error"; title: "Couldn't change the cursor"; message: p.cursorError }
     HeroCard {

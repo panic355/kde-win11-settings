@@ -171,6 +171,7 @@ ApplicationWindow {
         ["Keyboard shortcuts", "shortcuts", "hotkeys keybindings binds keys"],
         ["Multitasking", "multitasking", "snap windows alt tab focus hover layout virtual desktops workspaces"],
         ["Startup apps", "startup", "autostart login sign in start automatically"],
+        ["Hyprland setups", "themes", "illogical-impulse end-4 dots dotfiles rice quickshell snapshot backup restore"],
         ["Wi‑Fi", "wifi", "wireless network wlan"],
         ["Airplane mode", "network", "flight"],
         ["Network & internet", "network", "ethernet vpn"],

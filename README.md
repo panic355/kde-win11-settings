@@ -23,6 +23,9 @@ On Hyprland:
   (hypridle + hyprlock), **Print Screen** (hyprshot), monitor **brightness** over DDC/CI (ddcutil)
 - **Multitasking** (window layout, focus on hover), **startup apps**, a **keyboard shortcuts** list
 - Starts KDE's password prompt (polkit agent) so installs and other admin actions can ask you
+- **Hyprland setups** (Themes): install full dotfiles such as illogical-impulse (end-4) with
+  their own installer, after the app saves every file they replace; switch back to a saved setup
+  any time
 - Changes apply right away and are saved to `~/.config/hypr/kde-win11-settings.lua` (or `.conf`
   on older Hyprland) and a marked block in `hyprpaper.conf`. Your own config is only changed when
   you press **Load at startup**, which adds the one line that loads that file.

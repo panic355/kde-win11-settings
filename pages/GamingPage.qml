@@ -54,7 +54,7 @@ Page {
     // what Super does when nothing is fullscreen: [label, preset, kind, value]
     readonly property var fallbacks: [
         ["Open the Noctalia launcher", "noctalia", "exec", "noctalia msg panel-toggle launcher"],
-        ["Toggle ii search", "ii", "dispatch", 'hl.dsp.global("quickshell:searchToggleRelease")'],
+        ["Open the illogical-impulse search", "ii", "exec", "qs -c ii ipc call search toggle"],
         ["Open fuzzel", "fuzzel", "exec", "pkill fuzzel || fuzzel"],
         ["Open rofi", "rofi", "exec", "pkill rofi || rofi -show drun"],
         ["Open wofi", "wofi", "exec", "pkill wofi || wofi --show drun"],
