@@ -19,7 +19,9 @@ P5.DataSource {
     }
     // pkexec / NetworkManager ask for your password through a polkit agent. Plasma runs one;
     // Hyprland and other desktops often don't, and then every such prompt fails. Start KDE's.
-    readonly property string agent: "pgrep -f '[p]olkit-kde-authentication-agent-1|[h]yprpolkitagent|[p]olkit-gnome-authentication-agent|[l]xpolkit|[p]olkit-mate-authentication-agent' >/dev/null"
+    // (by process name: a full-command-line match would find this very shell, whose line
+    // contains the agent's path)
+    readonly property string agent: "pgrep -x 'polkit-kde-auth|hyprpolkitagent|polkit-gnome-au|lxpolkit|polkit-mate-aut' >/dev/null"
         + " || { [ -x /usr/lib/polkit-kde-authentication-agent-1 ] && setsid -f /usr/lib/polkit-kde-authentication-agent-1 >/dev/null 2>&1 && sleep 1; }; "
     // Fire and forget, detached so long-running GUIs don't block the engine. The whole
     // command runs in its own shell, so fallbacks like "a || b" work (setsid alone always

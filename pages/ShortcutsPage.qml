@@ -43,7 +43,7 @@ Page {
     InfoBar {
         visible: desk.isHyprland
         title: "Hyprland's shortcuts are in your config"
-        message: "Change them in " + String(desk.hypr.main || "hyprland.lua").split("/").pop() + " (hl.bind lines). This list is what Hyprland is using now."
+        message: "Change them in " + String(desk.hypr.main || "hyprland.lua").split("/").pop() + (desk.hypr.flavour === "conf" ? " (bind = lines)" : " (hl.bind lines)") + ". This list is what Hyprland is using now."
     }
 
     Repeater {

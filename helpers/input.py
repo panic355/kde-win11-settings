@@ -119,7 +119,10 @@ DEVICE_IF = "org.kde.KWin.InputDevice"
 
 def busctl_json(*args):
     out = run("busctl", "--user", "--json=short", *args)
-    return json.loads(out) if out.strip() else None
+    try:
+        return json.loads(out) if out.strip() else None
+    except ValueError:
+        return None
 
 
 def kwin_devices():
@@ -150,18 +153,23 @@ def kde_pointers():
 
 def kde_get():
     lays, vars_, opts = kde_layouts()
-    try:
-        cur = int(run("qdbus6", "org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts.getLayout").strip() or 0)
-    except ValueError:
+    try:       # no KWin layout service while there's only one layout
+        r = busctl_json("call", "org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts", "getLayout")
+        cur = int((r or {}).get("data", [0])[0])
+    except (OSError, ValueError, TypeError, IndexError, subprocess.SubprocessError):
         cur = 0
+    def num(key, default):
+        try:
+            return float(kread("kcminputrc", "Keyboard", key, str(default)))
+        except ValueError:
+            return default
     nl = kread("kcminputrc", "Keyboard", "NumLock", "2")
     kb = {"layouts": lays, "variants": vars_, "options": opts, "current": cur,
-          "repeatDelay": int(float(kread("kcminputrc", "Keyboard", "RepeatDelay", "600"))),
-          "repeatRate": round(float(kread("kcminputrc", "Keyboard", "RepeatRate", "25"))),
+          "repeatDelay": int(num("RepeatDelay", 600)), "repeatRate": round(num("RepeatRate", 25)),
           "numlock": {"0": "on", "1": "off"}.get(nl, "unchanged")}
     try:
         mice, pads = kde_pointers()
-    except (ValueError, KeyError, subprocess.SubprocessError):
+    except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError):
         mice, pads = [], []
     m = mice[0] if mice else {}
     t = pads[0] if pads else {}
@@ -178,7 +186,7 @@ def kde_get():
 def kde_setprop(dev, prop, sig, value):
     if sig == "b":
         value = "true" if value else "false"
-    run("busctl", "--user", "set-property", "org.kde.KWin", DEVICE_PATH + "/" + dev["sysName"], DEVICE_IF, prop, sig, str(value), check=True)
+    run("busctl", "--user", "set-property", "--", "org.kde.KWin", DEVICE_PATH + "/" + dev["sysName"], DEVICE_IF, prop, sig, str(value), check=True)
 
 
 def kde_set(ch):
@@ -229,7 +237,7 @@ def kde_set(ch):
 
 
 def kde_switch(n):
-    run("qdbus6", "org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts.setLayout", str(int(n)), check=True)
+    run("busctl", "--user", "call", "org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts", "setLayout", "u", str(int(n)), check=True)
 
 
 # ---- Hyprland --------------------------------------------------------------------------------

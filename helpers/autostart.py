@@ -121,7 +121,7 @@ def set_hidden(i, hidden):
         src = system_path(i)
         if not src:
             raise ValueError("no startup entry " + i)
-        if not hidden:
+        if not hidden and enabled(entry(src)):
             return                          # the system entry is already on
         os.makedirs(USER, exist_ok=True)
         shutil.copyfile(src, user)

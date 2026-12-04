@@ -154,7 +154,7 @@ Page {
 
     SectionLabel { text: "Related settings" }
     SettingCard { icon: "input-keyboard-symbolic"; title: "Keyboard"; description: "Layouts, repeat delay, NumLock"; clickable: true; onClicked: app.go("keyboard") }
-    SettingCard { requires: "kde"; icon: "preferences-desktop-cursors"; title: "Mouse pointer"; description: "Cursor theme and size"; clickable: true; onClicked: app.go("themes") }
+    SettingCard { icon: "preferences-desktop-cursors"; title: "Mouse pointer"; description: "Cursor theme and size"; clickable: true; onClicked: app.go("themes") }
     SettingCard {
         requires: "kde"; icon: "input-mouse-symbolic"; title: "More mouse settings"
         description: "Per-device settings, middle-click emulation, gestures"; external: true; clickable: true

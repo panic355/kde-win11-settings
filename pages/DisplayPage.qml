@@ -13,6 +13,8 @@ Page {
     property string nightMode: "constant"
     property string nightStart: "20:00"
     property string nightEnd: "07:00"
+    property var kwinModes: []          // KDE: the Mode choices this KWin knows
+    readonly property string kwinSun: kwinModes.indexOf("DarkLight") >= 0 ? "DarkLight" : "Automatic"
     function readNight() {
         if (desk.isHyprland) {
             const nl = desk.hypr.nightlight || {}
@@ -21,11 +23,16 @@ Page {
             if (nl.schedule) { nightStart = nl.schedule.start; nightEnd = nl.schedule.end }
             return
         }
-        sh.run("for k in Active Mode NightTemperature EveningBeginFixed MorningBeginFixed; do kreadconfig6 --file kwinrc --group NightColor --key $k; echo; done", o => {
-            const l = o.split("\n").filter((x, i) => i % 2 === 0)
+        // KWin's modes differ by version: 6.8 has Constant and DarkLight (Plasma's day/night
+        // cycle); older ones Automatic, Location, Timings and Constant. Ask its own schema.
+        sh.run("sed -n '/name=\"Mode\"/,/<\\/entry>/s/.*<choice name=\"\\([A-Za-z]*\\)\".*/\\1/p' /usr/share/config.kcfg/nightlightsettings.kcfg 2>/dev/null | tr '\\n' ' '; echo;"
+             + " for k in Active Mode NightTemperature EveningBeginFixed MorningBeginFixed; do kreadconfig6 --file kwinrc --group NightColor --key $k; echo; done", o => {
+            const all = o.split("\n")
+            kwinModes = all[0].trim().split(" ").filter(x => x)
+            const l = all.slice(1).filter((x, i) => i % 2 === 0)
             const hm = s => s && s.length >= 3 ? s.slice(0, -2).padStart(2, "0") + ":" + s.slice(-2) : ""
             nightLight = l[0] === "true"
-            nightMode = l[1] === "Constant" ? "constant" : l[1] === "Times" ? "times" : l[1] ? "sun" : "sun"
+            nightMode = l[1] === "Constant" ? "constant" : l[1] === "Timings" ? "times" : "sun"
             nightTemp = +l[2] || 4500
             nightStart = hm(l[3]) || "18:00"; nightEnd = hm(l[4]) || "06:00"
         })
@@ -35,6 +42,7 @@ Page {
     function tempOf(s) { return Math.round((6500 - s / 100 * (6500 - 1900)) / 100) * 100 }
     function validTime(t) { return /^([01]?\d|2[0-3]):[0-5]\d$/.test(t) }
     function setNight(on, temp, mode, start, end) {
+        const changedMode = mode !== nightMode || (mode === "times" && (start !== nightStart || end !== nightEnd))
         error = ""
         nightLight = on; nightTemp = temp; nightMode = mode; nightStart = start; nightEnd = end
         if (desk.isHyprland) {
@@ -46,10 +54,14 @@ Page {
             return
         }
         const w = (k, v) => "kwriteconfig6 --notify --file kwinrc --group NightColor --key " + k + " " + sh.q(v) + " && "
-        sh.run(w("Active", on ? "true" : "false") + w("NightTemperature", String(temp))
-             + w("Mode", mode === "constant" ? "Constant" : mode === "times" ? "Times" : "Automatic")
-             + w("EveningBeginFixed", start.replace(":", "").padStart(4, "0")) + w("MorningBeginFixed", end.replace(":", "").padStart(4, "0"))
-             + "qdbus6 org.kde.KWin /KWin reconfigure", (o, code, err) => {
+        // the mode only when the schedule itself changed: writing it every time would replace
+        // a mode set elsewhere (manual location…) with ours
+        let cmd = w("Active", on ? "true" : "false") + w("NightTemperature", String(temp))
+        if (changedMode) {
+            cmd += w("Mode", mode === "constant" ? "Constant" : mode === "times" ? "Timings" : kwinSun)
+            if (mode === "times") cmd += w("EveningBeginFixed", start.replace(":", "").padStart(4, "0")) + w("MorningBeginFixed", end.replace(":", "").padStart(4, "0"))
+        }
+        sh.run(cmd + "qdbus6 org.kde.KWin /KWin reconfigure", (o, code, err) => {
             if (code !== 0) error = "Couldn't change night light: " + ((err || o).trim() || "exit code " + code)
             p.readNight()
         })
@@ -222,7 +234,8 @@ Page {
             id: nlSched
             indent: true; title: "Schedule night light"
             readonly property var modes: desk.isHyprland ? [["Always on", "constant"], ["Set hours", "times"]]
-                                                         : [["Always on", "constant"], ["Sunset to sunrise", "sun"], ["Set hours", "times"]]
+                : [["Always on", "constant"], [p.kwinSun === "DarkLight" ? "Follow day and night" : "Sunset to sunrise", "sun"]]
+                  .concat(p.kwinModes.indexOf("Timings") >= 0 ? [["Set hours", "times"]] : [])
             FCombo {
                 model: nlSched.modes.map(m => m[0])
                 currentIndex: Math.max(0, nlSched.modes.findIndex(m => m[1] === p.nightMode))
@@ -232,9 +245,9 @@ Page {
         SettingCard {
             indent: true; title: "Hours"; visible: p.nightMode === "times"
             description: p.validTime(nlFrom.text) && p.validTime(nlTo.text) ? "Turn on, then turn off (24-hour clock)" : "Use times like 21:00"
-            FTextField { id: nlFrom; implicitWidth: 90; text: p.nightStart; placeholderText: "21:00"; onEditingFinished: if (p.validTime(text) && text !== p.nightStart) p.setNight(p.nightLight, p.nightTemp, "times", text, p.nightEnd) }
+            FTextField { id: nlFrom; Accessible.name: "Turn night light on at"; implicitWidth: 90; text: p.nightStart; placeholderText: "21:00"; onEditingFinished: if (p.validTime(text) && text !== p.nightStart) p.setNight(p.nightLight, p.nightTemp, "times", text, p.nightEnd) }
             Txt { text: "to"; secondary: true }
-            FTextField { id: nlTo; implicitWidth: 90; text: p.nightEnd; placeholderText: "07:00"; onEditingFinished: if (p.validTime(text) && text !== p.nightEnd) p.setNight(p.nightLight, p.nightTemp, "times", p.nightStart, text) }
+            FTextField { id: nlTo; Accessible.name: "Turn night light off at"; implicitWidth: 90; text: p.nightEnd; placeholderText: "07:00"; onEditingFinished: if (p.validTime(text) && text !== p.nightEnd) p.setNight(p.nightLight, p.nightTemp, "times", p.nightStart, text) }
         }
     }
 

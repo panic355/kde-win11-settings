@@ -47,6 +47,7 @@ Page {
     // a switch key only makes sense with two or more layouts
     function options(sw) { return otherOptions.concat(sw ? [sw] : []).join(",") }
     function switchTo(i) {
+        error = ""
         sh.run(helper + " " + dk + " switch " + i, (o, code, err) => {
             if (code !== 0) error = (err || o).trim() || "exit code " + code
             load()
@@ -84,7 +85,7 @@ Page {
     Connections { target: Qt.application; function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) p.load() } }
 
     HyprConfigBar {}
-    InfoBar { visible: p.error !== ""; severity: "error"; title: "Couldn't change that"; message: p.error }
+    InfoBar { visible: p.error !== ""; severity: "error"; title: "Couldn't change that"; message: p.error; FButton { text: "Dismiss"; onClicked: p.error = "" } }
 
     SectionLabel { text: "Keyboard layouts"; Layout.topMargin: 0 }
     Repeater {
@@ -97,9 +98,9 @@ Page {
             icon: "input-keyboard-symbolic"
             title: p.layoutName(modelData, p.variants[index] || "")
             description: [index === 0 ? "Default" : "", inUse ? "In use now" : ""].filter(x => x).join(" · ")
-            FButton { visible: p.layouts.length > 1 && !lc.inUse; text: "Use now"; enabled: !p.busy; onClicked: p.switchTo(index) }
-            FButton { visible: index > 0; text: "Move up"; enabled: !p.busy; onClicked: p.move(index, -1) }
-            FButton { visible: p.layouts.length > 1; text: "Remove"; enabled: !p.busy; onClicked: p.remove(index) }
+            FButton { visible: p.layouts.length > 1 && !lc.inUse; text: "Use now"; Accessible.name: "Use " + lc.title + " now"; enabled: !p.busy; onClicked: p.switchTo(index) }
+            FButton { visible: index > 0; text: "Move up"; Accessible.name: "Move " + lc.title + " up"; enabled: !p.busy; onClicked: p.move(index, -1) }
+            FButton { visible: p.layouts.length > 1; text: "Remove"; Accessible.name: "Remove " + lc.title; enabled: !p.busy; onClicked: p.remove(index) }
         }
     }
     SettingCard {
@@ -204,10 +205,10 @@ Page {
             visible: !prtCard.missing
             accessibleName: "Use the Print Screen key to open screen capture"
             checked: !!desk.hypr.printScreen
-            onToggled: c => sh.run(desk.hyprHelper + " printscreen " + (c ? "on" : "off"), (o, code, err) => {
+            onToggled: c => { p.error = ""; sh.run(desk.hyprHelper + " printscreen " + (c ? "on" : "off"), (o, code, err) => {
                 if (code !== 0) p.error = (err || o).trim() || "exit code " + code
                 desk.refreshHypr()
-            })
+            }) }
         }
     }
 

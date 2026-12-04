@@ -55,6 +55,7 @@ with tempfile.TemporaryDirectory() as t:
     h.set_idle({"lock": 300, "screenOff": 600})
     idle = open(os.path.join(t, "hypr", "hypridle.conf")).read()
     check("hypridle lock listener", "timeout = 300\n    on-timeout = loginctl lock-session" in idle)
+    check("lock_cmd only written when locking", "lock_cmd = pidof hyprlock" in idle)
     check("hypridle screen off with the Lua dpms dispatcher",
           "on-timeout = hyprctl dispatch 'hl.dsp.dpms({ action = \"off\" })'" in idle and "before_sleep_cmd = loginctl lock-session" in idle)
     check("hyprlock.conf written when missing", "input-field" in open(os.path.join(t, "hypr", "hyprlock.conf")).read())
@@ -65,15 +66,28 @@ with tempfile.TemporaryDirectory() as t:
           and h.load_state()["idle"] == {"lock": 300, "screenOff": 600, "sleep": 1800})
     lua = open(os.path.join(t, "hypr", "kde-win11-settings.lua")).read()
     check("hypridle starts with Hyprland", "pgrep -x hypridle >/dev/null || hypridle" in lua)
-    check("polkit agent starts with Hyprland (without matching its own shell)", "[p]olkit-kde-authentication-agent-1" in lua)
+    check("polkit agent starts with Hyprland (checked by process name)", "pgrep -x 'polkit-kde-auth|" in lua)
+    # the check must not find the shell that runs it (its line contains the agent's path)
+    agent_line = [l for l in lua.splitlines() if "polkit-kde-auth" in l][0]
+    cmd = agent_line.split('hl.exec_cmd("', 1)[1].rsplit('")', 1)[0].replace("/usr/lib/polkit-kde-authentication-agent-1", "echo would-start")
+    r = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True)
+    running_agent = subprocess.run(["pgrep", "-x", "polkit-kde-auth|hyprpolkitagent|polkit-gnome-au|lxpolkit|polkit-mate-aut"], capture_output=True).returncode == 0
+    check("agent check doesn't match itself", running_agent or "would-start" in r.stdout)
     for bad in ({"lock": -1}, {"lock": True}, {"nap": 5}, {"sleep": "60"}):
         try:
             h.set_idle(bad); ok = False
         except ValueError:
             ok = True
         check("idle refuses %r" % bad, ok)
+    h.set_idle({"lock": 0, "screenOff": 600, "sleep": 0})
+    idle = open(os.path.join(t, "hypr", "hypridle.conf")).read()
+    check("screen off only: your own lock_cmd isn't overridden", "lock_cmd" not in idle and "general" not in idle and "dpms" in idle)
+    open(os.path.join(t, "hypr", "hypridle.conf"), "a").write("listener {\n    timeout = 99\n    on-timeout = notify-send hi\n}\n")
+    calls.clear()
     h.set_idle({"lock": 0, "screenOff": 0, "sleep": 0})
-    check("all off: empty block", "listener" not in open(os.path.join(t, "hypr", "hypridle.conf")).read())
+    check("all off: empty block, your listener kept", "dpms" not in open(os.path.join(t, "hypr", "hypridle.conf")).read()
+          and "notify-send hi" in open(os.path.join(t, "hypr", "hypridle.conf")).read())
+    check("all off but your own listeners: hypridle restarted, not just stopped", ("start", "hypridle") in calls)
 
     st = h.load_state(); st["printScreen"] = True; h.save_state(st)
     lua = open(os.path.join(t, "hypr", "kde-win11-settings.lua")).read()
@@ -113,6 +127,10 @@ with tempfile.TemporaryDirectory() as t:
     check("turning a system entry off writes Hidden=true in a user copy", "Hidden=true" in open(user).read() and ls()[0]["enabled"] is False)
     subprocess.run(a + ["set", "clock.desktop", "on"], env=env)
     check("and back on", ls()[0]["enabled"] is True)
+    open(os.path.join(t, "sys/autostart/off.desktop"), "w").write("[Desktop Entry]\nType=Application\nName=Off\nExec=o\nX-GNOME-Autostart-enabled=false\n")
+    subprocess.run(a + ["set", "off.desktop", "on"], env=env)
+    check("turning on a system entry that ships disabled", next(e for e in ls() if e["name"] == "Off")["enabled"] is True)
+    os.remove(os.path.join(t, "conf/autostart/off.desktop")); os.remove(os.path.join(t, "sys/autostart/off.desktop"))
     subprocess.run(a + ["add", "steam.desktop"], env=env)
     check("add an app", [e["name"] for e in ls()] == ["Clock", "Steam"])
     subprocess.run(a + ["remove", "steam.desktop"], env=env)

@@ -315,10 +315,10 @@ def idle_lines(idle):
     lock, off, sleep = (int(idle.get(k) or 0) for k in ("lock", "screenOff", "sleep"))
     if not (lock or off or sleep):
         return []
-    lines = ["general {", "    lock_cmd = pidof hyprlock || hyprlock"]
-    if lock:
-        lines.append("    before_sleep_cmd = loginctl lock-session")
-    lines += ["    after_sleep_cmd = " + dpms_cmd("on"), "}"]
+    lines = []
+    if lock:          # only then: otherwise your own lock_cmd (swaylock, a shell's lock…) stays
+        lines += ["general {", "    lock_cmd = pidof hyprlock || hyprlock", "    before_sleep_cmd = loginctl lock-session",
+                  "    after_sleep_cmd = " + dpms_cmd("on"), "}"]
     if lock:
         lines += ["listener {", "    timeout = %d" % lock, "    on-timeout = loginctl lock-session", "}"]
     if off:
@@ -348,7 +348,11 @@ def set_idle(changes):
         if not running("hypridle"):
             break
         time.sleep(0.1)
-    if any(idle.values()):
+    # start it again if anything is left for it to do: ours, or your own listeners in the file
+    rest = open(IDLE).read() if os.path.exists(IDLE) else ""
+    if BEGIN in rest and END in rest:
+        rest = rest[:rest.index(BEGIN)] + rest[rest.index(END) + len(END):]
+    if any(idle.values()) or re.search(r"^\s*listener\s*\{", rest, re.M):
         ensure_running("hypridle")
     st["idle"] = idle
     save_state(st)
@@ -392,7 +396,7 @@ def write_managed(st):
         starts.append("pgrep -x hyprpaper >/dev/null || hyprpaper")
     # a polkit agent, so password prompts (installs, network changes) work; Plasma runs its own
     if os.path.exists("/usr/lib/polkit-kde-authentication-agent-1"):
-        starts.append("pgrep -f '[p]olkit-kde-authentication-agent-1|[h]yprpolkitagent|[p]olkit-gnome-authentication-agent' >/dev/null || /usr/lib/polkit-kde-authentication-agent-1")
+        starts.append("pgrep -x 'polkit-kde-auth|hyprpolkitagent|polkit-gnome-au|lxpolkit|polkit-mate-aut' >/dev/null || /usr/lib/polkit-kde-authentication-agent-1")
     if any(st.get("idle", {}).values()):
         starts.append("pgrep -x hypridle >/dev/null || hypridle")
     if st.get("autostart"):

@@ -76,6 +76,7 @@ Page {
             displayText: currentIndex >= 0 ? currentText : p.shell
             onActivated: i => sh.run(sh.agent + "pkexec chsh -s " + sh.q(shellCard.shells[i]) + " \"$(id -un)\"", (o, code, err) => {
                 shellCard.shellErr = code === 0 ? "" : code === 126 || code === 127 ? "Cancelled" : "Couldn't change it: " + ((err || o).trim() || "exit code " + code)
+                p.shell = ""            // the combo shows what's really set once it's read again
                 p.load()
             })
         }

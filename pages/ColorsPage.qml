@@ -46,8 +46,8 @@ Page {
         if (!desk.isKde && desk.kind !== "") {
             const dark = p.isDarkScheme(s)
             sh.run("gsettings set org.gnome.desktop.interface color-scheme " + (dark ? "prefer-dark" : "default")
-                 + "; if [ -d /usr/share/themes/Breeze ]; then t=Breeze; else t=Adwaita; fi"
-                 + "; gsettings set org.gnome.desktop.interface gtk-theme \"$t" + (dark ? "-dark" : "") + "\"", null)
+                 + "; if [ -d /usr/share/themes/Breeze-Dark ]; then t=Breeze; d=-Dark; else t=Adwaita; d=-dark; fi"
+                 + "; gsettings set org.gnome.desktop.interface gtk-theme \"$t" + (dark ? "$d" : "") + "\"", null)
         }
     }
     Connections { target: desk; function onKindChanged() { p.loadLook() } }

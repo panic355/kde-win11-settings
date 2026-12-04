@@ -48,7 +48,7 @@ Page {
     function modProps(args) {
         propsError = ""
         sh.run(sh.agent + "nmcli c mod uuid " + sh.q(props.uuid) + " " + args + " && nmcli d reapply " + sh.q(primary.dev), (o, code, err) => {
-            if (code !== 0) propsError = (err || o).trim() || "exit code " + code
+            if (code !== 0) { propsError = (err || o).trim() || "exit code " + code; props = null }   // combos snap back to what's real
             loadProps()
         })
     }
@@ -82,7 +82,7 @@ Page {
             indent: true; title: "DNS servers"
             property bool wantCustom: false
             readonly property int cur: !p.props || !p.props.manualDns || !p.props.dns ? 0
-                                     : Math.max(4, p.dnsChoices.findIndex(d => d[1] === p.props.dns))
+                                     : (i => i > 0 ? i : 4)(p.dnsChoices.findIndex(d => d[1] === p.props.dns))
             description: p.props && p.props.manualDns && p.props.dns ? p.props.dns.replace(/,/g, ", ") : "Given by your router"
             FCombo {
                 implicitWidth: 260
@@ -100,6 +100,7 @@ Page {
             description: "IPv4 addresses separated by commas"
             FTextField {
                 id: dnsField
+                Accessible.name: "Custom DNS servers"
                 implicitWidth: 260; placeholderText: "e.g. 192.168.1.2, 1.1.1.1"
                 text: p.props && p.props.manualDns ? p.props.dns.replace(/,/g, ", ") : ""
                 onEditingFinished: {
