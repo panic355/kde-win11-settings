@@ -392,7 +392,7 @@ def print_lines(st):
 def write_managed(st):
     """Regenerate our Hyprland config file from the saved state."""
     starts = []
-    if st.get("wallpapers"):
+    if st.get("wallpapers") and not ii_in_config():
         starts.append("pgrep -x hyprpaper >/dev/null || hyprpaper")
     # a polkit agent, so password prompts (installs, network changes) work; Plasma runs its own
     if os.path.exists("/usr/lib/polkit-kde-authentication-agent-1"):
@@ -548,6 +548,9 @@ def active_wallpapers():
 
 def wallpapers():
     st, act = load_state(), active_wallpapers()
+    if shell_wallpaper() == "ii":           # what's really on screen: ii's picture, on every screen
+        w = ii_wallpaper()
+        act = {m["name"]: w for m in json.loads(hyprctl("monitors", "-j") or "[]")} if w else {}
     out = []
     for m in json.loads(hyprctl("monitors", "-j") or "[]"):
         saved = st.get("wallpapers", {}).get(m["name"]) or st.get("wallpapers", {}).get("*") or {}
@@ -559,12 +562,68 @@ def wallpapers():
     return out
 
 
+# illogical-impulse (end-4) draws its own wallpaper above hyprpaper's; set it through its own switcher
+SWITCHWALL = os.path.join(CONF, "quickshell", "ii", "scripts", "colors", "switchwall.sh")
+II_CONFIG = os.path.join(CONF, "illogical-impulse", "config.json")
+
+
+def ii_running():
+    return subprocess.run(["pgrep", "-f", "^(qs|quickshell) (-c|--config) ii( |$)"], capture_output=True).returncode == 0
+
+
+def shell_wallpaper():
+    """'ii' when illogical-impulse's shell is running and draws the wallpaper, else ''."""
+    return "ii" if os.path.isfile(SWITCHWALL) and ii_running() else ""
+
+
+def ii_in_config():
+    """Your Hyprland config starts illogical-impulse (then hyprpaper would only draw underneath)."""
+    if not os.path.isfile(SWITCHWALL):
+        return False
+    for f in glob.glob(os.path.join(HYPR, "**", "*.lua"), recursive=True) + glob.glob(os.path.join(HYPR, "*.conf")):
+        if os.path.basename(f).startswith("kde-win11-settings"):
+            continue
+        try:
+            if re.search(r"\bqs -c (ii|\$qsConfig)\b", open(f, errors="replace").read()):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def ii_wallpaper():
+    try:
+        return json.load(open(II_CONFIG)).get("background", {}).get("wallpaperPath", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def set_wallpaper(mons, path, fit, save):
     if fit not in FITS:
         raise ValueError("fit must be one of " + ", ".join(FITS))
     img = image_of(path)
     if not os.path.isfile(img):
         raise RuntimeError("not an image file: " + path)
+    if shell_wallpaper() == "ii":
+        # one picture for every screen; ii also makes its colors from it
+        # its background jobs (an "upscale?" notification that waits for you…) keep running after
+        # it exits: don't wait on them, only on the script, then check what ii now uses
+        with tempfile.TemporaryFile() as err:
+            pr = subprocess.Popen(["bash", SWITCHWALL, "--image", img], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
+            try:
+                code = pr.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                code = None
+            err.seek(0)
+            msg = err.read().decode(errors="replace").strip()
+        if ii_wallpaper() != img and code != 0:
+            raise RuntimeError("illogical-impulse couldn't set it" + (": " + msg.splitlines()[-1] if msg else ""))
+        if save:   # its own entry: the hyprpaper wallpapers stay for when ii isn't there
+            st = load_state()
+            st["iiWallpaper"] = {"path": img, "source": path}
+            save_state(st)
+        return
     if "," in img or "\n" in img:
         raise RuntimeError("hyprpaper can't use a picture whose path contains a comma: rename or move " + os.path.basename(img))
     ensure_running("hyprpaper")
@@ -745,6 +804,7 @@ def state():
             "nightlight": st.get("nightlight", {"on": False, "temp": 4500}),
             "smartTab": dict(st.get("smartTab", {}), shells=shells(), parked=parked_info()),
             "otherWallpapers": other_wallpapers(), "autostart": bool(st.get("autostart")),
+            "shellWallpaper": shell_wallpaper(),
             "idle": dict({"lock": 0, "screenOff": 0, "sleep": 0}, **st.get("idle", {})),
             "hypridle": {"installed": bool(shutil.which("hypridle")), "running": running("hypridle")},
             "hyprlock": {"installed": bool(shutil.which("hyprlock"))},

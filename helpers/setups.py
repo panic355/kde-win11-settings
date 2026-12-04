@@ -141,21 +141,62 @@ def remove(path):
         shutil.rmtree(path)
 
 
+def swap_in(src, paths):
+    """Replace each path in your home with its copy under src (removed if src has none).
+    Through linked folders too (~/.local/share on another disk…): moves handle that."""
+    for p in paths:
+        dest, new = os.path.join(HOME, p), os.path.join(src, p)
+        remove(dest)
+        if os.path.lexists(new):
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.move(new, dest)
+
+
+def linked(paths):
+    """Paths (or their folders in your home) that are symlinks: an installer writes through them
+    into wherever they point, which a snapshot of the link itself can't bring back."""
+    out = []
+    for p in paths:
+        parts = p.split("/")
+        for n in range(1, len(parts) + 1):
+            sub = "/".join(parts[:n])
+            if os.path.islink(os.path.join(HOME, sub)):
+                out.append(sub)
+                break
+    return sorted(set(out))
+
+
 def restore(sid):
     d = check_sid(sid)
     man = json.load(open(os.path.join(d, "manifest.json")))
     paths = [safe_rel(p) for p in man["paths"] + man.get("missing", [])]
     # keep what's there now, named after the setup you're leaving
     now = next((s["name"] for s in CATALOG if any(os.path.exists(os.path.join(HOME, p)) for p in s["detect"])), "Your setup")
-    snapshot(now, paths)
-    with tarfile.open(os.path.join(d, "files.tar.gz")) as t:
-        members = t.getmembers()
-        for m in members:               # only what the manifest says, inside those paths
-            if not any(m.name == p or m.name.startswith(p + "/") for p in man["paths"]):
-                raise RuntimeError("unexpected file in snapshot: " + m.name)
-        for p in paths:
-            remove(os.path.join(HOME, p))
-        t.extractall(HOME, members=members, filter="tar")
+    # unpack into a temporary folder first: nothing is touched until the whole snapshot is
+    # out and checked (a bad or tampered archive then changes nothing)
+    tmp = tempfile.mkdtemp(prefix=".kws-restore-", dir=HOME)
+    try:
+        with tarfile.open(os.path.join(d, "files.tar.gz")) as t:
+            members = t.getmembers()
+            for m in members:           # only what the manifest says, inside those paths
+                if not any(m.name == p or m.name.startswith(p + "/") for p in man["paths"]):
+                    raise RuntimeError("unexpected file in snapshot: " + m.name)
+            t.extractall(tmp, members=members, filter="tar")
+        saved = snapshot(now, paths)     # what's there now, named after the setup you're leaving
+        try:
+            swap_in(tmp, paths)
+        except BaseException:
+            # put back what was there, from the save just made
+            back = tempfile.mkdtemp(prefix=".kws-restore-", dir=HOME)
+            try:
+                with tarfile.open(os.path.join(STORE, saved["id"], "files.tar.gz")) as t:
+                    t.extractall(back, filter="tar")
+                swap_in(back, paths)
+            finally:
+                shutil.rmtree(back, ignore_errors=True)
+            raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
         subprocess.run(["hyprctl", "reload"], capture_output=True, timeout=10)
     return man
@@ -170,6 +211,11 @@ def prepare(i):
         subprocess.run(["git", "-C", r, "reset", "--hard", "FETCH_HEAD"], check=True)
     else:
         subprocess.run(["git", "clone", "--depth", "1", "--branch", s["branch"], s["repo"], r], check=True)
+    links = linked(ALWAYS + touched(s))
+    if links:
+        raise RuntimeError("%s %s a link (a dotfiles manager?). The installer would write into what it points to, "
+                           "which can't be saved and switched back. Back that up yourself or make it a normal folder, then try again."
+                           % (", ".join("~/" + l for l in links), "is" if len(links) == 1 else "are"))
     man = snapshot("Before " + s["name"], ALWAYS + touched(s))
     print("Saved your current setup (%d folders and files) as \"%s\"." % (len(man["paths"]), man["label"]), file=sys.stderr)
     print(r)

@@ -167,12 +167,24 @@ Page {
     // logical size: the mode's pixels / scale, turned for portrait
     function logicalOf(o) {
         const m = currentMode(o) || { size: { width: 1920, height: 1080 } }
-        const portrait = o.rotation === 2 || o.rotation === 8
+        const portrait = [2, 8, 32, 128].indexOf(o.rotation) >= 0      // KScreen: left/right, and flipped ones
         const w = m.size.width / (o.scale || 1), h = m.size.height / (o.scale || 1)
         return { w: Math.round(portrait ? h : w), h: Math.round(portrait ? w : h) }
     }
     // numbered left to right, top to bottom (also what Identify shows)
     readonly property var numbered: outputs.slice().sort((a, b) => a.pos.x - b.pos.x || a.pos.y - b.pos.y).map(o => o.name)
+    // every display reachable from every other through shared edges (else the mouse can't get there)
+    function touching(a, b) {
+        const xOverlap = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+        const yOverlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+        return (xOverlap > 0 && (a.y + a.h === b.y || b.y + b.h === a.y)) || (yOverlap > 0 && (a.x + a.w === b.x || b.x + b.w === a.x))
+    }
+    function connected(rects) {
+        const seen = [0]
+        for (let k = 0; k < seen.length; k++)
+            rects.forEach((r, j) => { if (seen.indexOf(j) < 0 && touching(rects[seen[k]], r)) seen.push(j) })
+        return seen.length === rects.length
+    }
     function overlaps(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
     // where a dropped monitor goes: touching the nearest other monitor's edge, lined up with its
     // top/bottom (or left/right) when close, never overlapping; then shifted so the top-left is 0,0
@@ -193,6 +205,7 @@ Page {
         for (const c of cands) {
             const moved = Object.assign({}, r, c)
             if (others.some(o => overlaps(moved, o))) continue
+            if (!connected(rects.map((x, j) => j === i ? moved : x))) continue   // would cut another display off
             const d = Math.hypot(c.x - nx, c.y - ny)
             if (d < bestD) { bestD = d; best = c }
         }
@@ -227,7 +240,7 @@ Page {
     }
     function setNightLight(on) { setNight(on, nightTemp, nightMode, nightStart, nightEnd) }
     readonly property var rotations: [["Landscape", "normal", 1], ["Portrait", "left", 2], ["Landscape (flipped)", "inverted", 4], ["Portrait (flipped)", "right", 8]]
-    readonly property var scales: [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3]
+    readonly property var scales: [0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3]   // below 100 %: Plasma and Hyprland allow it (Windows doesn't)
     // the preset scales, plus the output's current one if it isn't a preset (e.g. 115 %)
     function scalesFor(o) {
         const l = scales.slice()
@@ -312,7 +325,11 @@ Page {
                             onPressed: arr.selected = tile.modelData.name
                             onReleased: if (drag.drag.active || tile.x !== area.offX + (tile.modelData.x - arr.minX) * area.sc) {
                                 const lx = (tile.x - area.offX) / area.sc + arr.minX, ly = (tile.y - area.offY) / area.sc + arr.minY
-                                arr.rects = p.snap(arr.rects, tile.index, lx, ly)     // rebuilds the tiles at their snapped places
+                                arr.rects = p.snap(arr.rects, tile.index, lx, ly)
+                                // dragging broke the tile's position bindings, and the Repeater doesn't
+                                // rebuild when the snapped layout equals the old one: bind again
+                                tile.x = Qt.binding(() => area.offX + (tile.modelData.x - arr.minX) * area.sc)
+                                tile.y = Qt.binding(() => area.offY + (tile.modelData.y - arr.minY) * area.sc)
                             }
                         }
                     }

@@ -49,6 +49,16 @@ Item {
             verify(!page.overlaps(r[2], r[0]) && !page.overlaps(r[2], r[1]))
             compare(r[2].x, 0)
         }
+        function test_keeps_all_displays_connected() {
+            // A|B|C in a row; dragging B below A must not strand C
+            const row = [{ name: "A", x: 0, y: 0, w: 1920, h: 1080 }, { name: "B", x: 1920, y: 0, w: 1920, h: 1080 }, { name: "C", x: 3840, y: 0, w: 1920, h: 1080 }]
+            const r = page.snap(row, 1, 0, 1080)
+            verify(page.connected(r), "all displays still reachable")
+        }
+        function test_flipped_portrait_size() {
+            const o = { modes: [{ id: "m", size: { width: 1920, height: 1080 } }], currentModeId: "m", scale: 1, rotation: 32 }
+            compare(page.logicalOf(o).w, 1080)
+        }
         function test_logical_size() {
             const o = { modes: [{ id: "m", size: { width: 2560, height: 1440 } }], currentModeId: "m", scale: 1.25, rotation: 2 }
             const s = page.logicalOf(o)

@@ -60,5 +60,30 @@ with tempfile.TemporaryDirectory() as home:
     m3 = j("snapshot", "No repo")
     check("snapshot without the repo uses the known list", ".config/kdeglobals" in m3["missing"] and ".config/quickshell" in m3["paths"])
 
+# a linked config folder (stow…): installing is refused (it would write through the link);
+# a restore works through a linked ~/.local/share and nothing is removed before it's all unpacked
+with tempfile.TemporaryDirectory() as home:
+    env = {k: v for k, v in os.environ.items() if k not in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "HYPRLAND_INSTANCE_SIGNATURE")}
+    env["HOME"] = home
+    S = [sys.executable, "-I", os.path.join(here, "..", "helpers", "setups.py")]
+    run = lambda *a: subprocess.run(S + list(a), env=env, capture_output=True, text=True)
+    os.makedirs(os.path.join(home, "dotfiles/hypr")); open(os.path.join(home, "dotfiles/hypr/hyprland.lua"), "w").write("mine\n")
+    os.makedirs(os.path.join(home, ".config")); os.symlink(os.path.join(home, "dotfiles/hypr"), os.path.join(home, ".config/hypr"))
+    repo = os.path.join(home, ".cache/kde-win11-settings/setups/ii")
+    os.makedirs(os.path.join(repo, "dots/.config/hypr")); os.makedirs(os.path.join(repo, "dots/.local/share/konsole")); os.makedirs(os.path.join(repo, ".git"))
+    import importlib.util
+    os.environ["HOME"] = home
+    spec = importlib.util.spec_from_file_location("setups", os.path.join(here, "..", "helpers", "setups.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    check("linked ~/.config/hypr is found", m.linked([".config/hypr", ".config/fish"]) == [".config/hypr"])
+    # a linked ~/.local/share (another disk): restore goes through it
+    other = tempfile.mkdtemp(dir=home); os.makedirs(os.path.join(home, ".local")); os.symlink(other, os.path.join(home, ".local/share"))
+    os.makedirs(os.path.join(home, ".local/share/konsole")); open(os.path.join(home, ".local/share/konsole/p.profile"), "w").write("orig\n")
+    snap = json.loads(run("snapshot", "Mine").stdout)
+    open(os.path.join(home, ".local/share/konsole/p.profile"), "w").write("changed\n")
+    r = run("restore", snap["id"])
+    check("restore through a linked ~/.local/share", r.returncode == 0 and open(os.path.join(other, "konsole/p.profile")).read() == "orig\n")
+    check("no leftover temp folders", not [n for n in os.listdir(home) if n.startswith(".kws-restore-")])
+
 print("%d failed" % fails)
 sys.exit(1 if fails else 0)

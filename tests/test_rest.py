@@ -108,6 +108,25 @@ with tempfile.TemporaryDirectory() as t:
 
     h.subprocess.run = real_run
 
+# illogical-impulse: wallpapers go through its switchwall.sh, and hyprpaper isn't started
+with tempfile.TemporaryDirectory() as t:
+    os.makedirs(os.path.join(t, "hypr"))
+    open(os.path.join(t, "hypr", "hyprland.lua"), "w").write('hl.exec_cmd("qs -c $qsConfig")\n')
+    sw = os.path.join(t, "quickshell", "ii", "scripts", "colors", "switchwall.sh")
+    os.makedirs(os.path.dirname(sw))
+    log = os.path.join(t, "args")
+    open(sw, "w").write('#!/bin/bash\necho "$@" > %s\n' % log)
+    img = os.path.join(t, "pic.png"); open(img, "wb").write(b"x")
+    h = load("hypr", t)
+    h.ii_running = lambda: True
+    h.ensure_running = lambda name, args=(): (_ for _ in ()).throw(AssertionError("must not start " + name))
+    h.hyprctl = lambda *a, **k: "[]"
+    h.set_wallpaper("DP-1", img, "fill", True)
+    check("ii: picture handed to switchwall.sh", open(log).read().strip() == "--image " + img)
+    check("ii: kept apart from the hyprpaper wallpapers", h.load_state()["iiWallpaper"]["path"] == img and not h.load_state().get("wallpapers"))
+    check("ii in your config: hyprpaper not started at login", "hyprpaper" not in open(os.path.join(t, "hypr", "kde-win11-settings.lua")).read())
+    check("ii: state says so", h.shell_wallpaper() == "ii")
+
 # autostart.py in a scratch config/data folder
 with tempfile.TemporaryDirectory() as t:
     for d in ("conf/autostart", "sys/autostart", "data/applications"):

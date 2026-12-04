@@ -307,13 +307,21 @@ Page {
         FButton { text: "Dismiss"; onClicked: p.hyprError = "" }
     }
     SettingCard {
-        visible: desk.isHyprland && !!desk.hypr.hyprpaper && !desk.hypr.hyprpaper.installed
+        visible: desk.isHyprland && !p.iiWall && !!desk.hypr.hyprpaper && !desk.hypr.hyprpaper.installed
         icon: "data-warning"; title: "hyprpaper isn't installed"
         description: "Hyprland shows backgrounds with hyprpaper. Pictures can be set once it's installed."
         FButton { text: "Install hyprpaper"; accent: true; onClicked: installer.install({ name: "hyprpaper", pkgs: "hyprpaper", fp: "" }, ok => p.load()) }
     }
+    // illogical-impulse draws its own wallpaper over hyprpaper's: the app sets it through ii
+    readonly property bool iiWall: desk.isHyprland && desk.hypr.shellWallpaper === "ii"
+    onIiWallChanged: if (iiWall) target = -1
     InfoBar {
-        visible: desk.isHyprland && desk.hypr.otherWallpapers === true
+        visible: p.iiWall
+        title: "illogical-impulse draws your wallpaper"
+        message: "Pictures set here go to illogical-impulse, which uses one picture for all screens and makes its colors from it."
+    }
+    InfoBar {
+        visible: desk.isHyprland && !p.iiWall && desk.hypr.otherWallpapers === true
         title: "hyprpaper.conf also sets backgrounds"
         message: "Your hyprpaper.conf has its own wallpaper entries besides the ones set here, and they may win when hyprpaper starts."
     }
@@ -339,7 +347,7 @@ Page {
                 Rectangle {
                     id: mon
                     readonly property bool selected: p.target === -1 || p.target === index
-                    function pick() { p.target = index; p.kind = "" }
+                    function pick() { if (p.iiWall) return; p.target = index; p.kind = "" }
                     activeFocusOnTab: true
                     Keys.onReturnPressed: pick()
                     Keys.onSpacePressed: pick()
@@ -400,6 +408,7 @@ Page {
                     text: modelData === -1 ? "All monitors" : p.screenLabel(modelData)
                     accent: p.target === modelData
                     visible: p.screens.length > 1 || modelData === -1
+                    enabled: !p.iiWall || modelData === -1
                     onClicked: { p.target = modelData; p.kind = "" }
                 }
             }
@@ -451,7 +460,7 @@ Page {
         Accessible.name: (caption || tip.split("\n")[0] || "Wallpaper") + (selected ? ", current" : "")
         Accessible.onPressAction: th.activated(-2)
         function openMenu() {
-            if (p.screens.length < 2) return
+            if (p.screens.length < 2 || p.iiWall) return      // ii: one picture for all screens
             thumbMenu.owner = th
             thumbMenu.action = i => th.activated(i)
             thumbMenu.popup(more, 0, more.height)
@@ -489,7 +498,7 @@ Page {
         // "⋯" (Set for monitor…): shown on hover/focus, since right-click isn't discoverable
         Rectangle {
             id: more
-            visible: p.screens.length > 1 && (ma.containsMouse || moreMa.containsMouse || th.activeFocus || thumbMenu.visible && thumbMenu.owner === th)
+            visible: p.screens.length > 1 && !p.iiWall && (ma.containsMouse || moreMa.containsMouse || th.activeFocus || thumbMenu.visible && thumbMenu.owner === th)
             anchors { right: frame.right; top: frame.top; margins: 4 }
             width: 26; height: 22; radius: 4
             color: moreMa.containsMouse ? Qt.rgba(0, 0, 0, 0.85) : Qt.rgba(0, 0, 0, 0.6)
@@ -507,7 +516,7 @@ Page {
 
     SettingCard {
         icon: "folder-pictures-symbolic"; title: "Personalize your background"
-        description: "Applies to " + (p.target === -1 ? "all monitors" : p.screenLabel(p.target)) + (p.screens.length > 1 ? " · use ⋯ on an item to set it for one monitor" : "")
+        description: "Applies to " + (p.target === -1 ? "all monitors" : p.screenLabel(p.target)) + (p.screens.length > 1 && !p.iiWall ? " · use ⋯ on an item to set it for one monitor" : "")
         FCombo {
             readonly property var opts: [["Picture", "image"], ["Video", "video"], ["Wallpaper Engine", "wpe"]]
             model: opts.map(x => x[0])
@@ -549,6 +558,8 @@ Page {
         SettingCard { icon: "folder-pictures-symbolic"; title: "Choose a photo"; FButton { text: "Browse photos"; onClicked: imgDlg.open() } }
         SettingCard {
             icon: "zoom-fit-best-symbolic"; title: "Choose a fit for your desktop image"
+            enabled: !p.iiWall
+            description: p.iiWall ? "illogical-impulse always fills the screen" : ""
             FCombo {
                 model: p.modes.map(m => m[0])
                 currentIndex: p.modes.findIndex(m => m[1] === p.currentFill)

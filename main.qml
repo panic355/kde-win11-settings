@@ -311,6 +311,25 @@ ApplicationWindow {
     K.Theme.highlightedTextColor: theme.accentText
     TapHandler { acceptedButtons: Qt.BackButton; onTapped: app.back() }
     TapHandler { acceptedButtons: Qt.ForwardButton; onTapped: app.forward() }
+    // Close, in the top-right corner like Windows: Hyprland (and other desktops without title
+    // bars) draws none for us; KWin's title bar already has one
+    Rectangle {
+        id: closeBtn
+        visible: desk.isHyprland             // other desktops (GNOME, Xfce…) draw a title bar with one
+        anchors { top: parent.top; right: parent.right }
+        width: 46; height: 32
+        z: 101                    // above the drag strip
+        color: cma.pressed ? "#a52314" : cma.containsMouse ? "#c42b1c" : "transparent"
+        activeFocusOnTab: visible
+        Keys.onReturnPressed: app.close()
+        Keys.onSpacePressed: app.close()
+        Accessible.role: Accessible.Button
+        Accessible.name: "Close"
+        Accessible.onPressAction: app.close()
+        K.Icon { anchors.centerIn: parent; width: 14; height: 14; source: "window-close-symbolic"; isMask: true; color: cma.containsMouse ? "#ffffff" : theme.text }
+        FocusRing { visible: closeBtn.activeFocus }
+        MouseArea { id: cma; anchors.fill: parent; hoverEnabled: true; onClicked: app.close() }
+    }
     // The top strip moves the window, like a title bar (Hyprland draws none). Clicks still
     // reach the back button: the handler only takes over once the mouse is dragged.
     Item {

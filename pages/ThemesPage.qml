@@ -102,12 +102,18 @@ Page {
         confirm = ""; setupsError = ""; setupsNote = ""
         if (!installer.terminal) { setupsError = "No terminal app found to run the installer in"; return }
         setupsBusy = "Installing " + s.name + " in " + (installer.terminalName || "a terminal") + "…"
-        const inner = setupsHelper + " prepare " + sh.q(s.id) + " && cd \"$(" + setupsHelper + " repo " + sh.q(s.id) + ")\" && ./setup install"
-                    + "; echo; printf 'Finished. Sign out and back in to start " + s.name + ". Press Enter to close.'; read _"
-        sh.run(installer.terminalAndWait(inner), (o, code) => {
-            setupsBusy = ""
-            setupsNote = "When it finished without errors, sign out and back in to start " + s.name + ". Your previous setup is saved below."
-            loadSetups(); desk.refreshHypr()
+        // the result goes to a file: the terminal's own exit code says nothing
+        const res = "\"${XDG_RUNTIME_DIR:-/tmp}/kde-win11-settings-setup-result\""
+        const inner = "rm -f " + res + "; if " + setupsHelper + " prepare " + sh.q(s.id) + " && cd \"$(" + setupsHelper + " repo " + sh.q(s.id) + ")\" && ./setup install; then"
+                    + " echo ok > " + res + "; echo; printf 'Finished. Sign out and back in to start " + s.name + ". Press Enter to close.';"
+                    + " else echo; printf 'It did not finish (see above). Press Enter to close.'; fi; read _"
+        sh.run(installer.terminalAndWait(inner), () => {
+            sh.run("cat " + res + " 2>/dev/null; rm -f " + res, o => {
+                setupsBusy = ""
+                if (o.trim() === "ok") setupsNote = "Installed. Sign out and back in to start " + s.name + ". Your previous setup is saved below."
+                else setupsError = s.name + " didn't finish installing. Whatever it changed can be undone with a saved setup below."
+                loadSetups(); desk.refreshHypr()
+            })
         })
     }
     function when(t) { return Qt.formatDateTime(new Date(t * 1000), "d MMM yyyy, hh:mm") }
@@ -144,7 +150,7 @@ Page {
             description: asking
                 ? "Its installer runs in a terminal and asks you questions and for your password. It installs many packages and replaces your Hyprland config"
                   + " and other app settings, including KDE colors (kdeglobals), Dolphin, Konsole and fonts, which also changes how Plasma looks."
-                  + " Everything it replaces is saved first, and you can switch back below."
+                  + " Everything it replaces is saved first, and you can switch back below (its fonts and the scripts it adds to ~/.local/bin stay installed)."
                 : modelData.description
             FButton { visible: !sc.asking; text: "Project page"; onClicked: sh.launch("xdg-open " + sh.q(modelData.repo)) }
             FButton {
@@ -168,7 +174,7 @@ Page {
         SettingCard {
             id: snc
             required property var modelData
-            readonly property string ask: p.confirm.indexOf(":" + modelData.id) > 0 ? p.confirm.split(":")[0] : ""
+            readonly property string ask: p.confirm.slice(p.confirm.indexOf(":") + 1) === modelData.id ? p.confirm.split(":")[0] : ""
             icon: "document-revert-symbolic"
             title: modelData.label
             description: snc.ask === "restore" ? "Puts these files back and reloads Hyprland. What's there now is saved first. Sign out and back in afterwards."
