@@ -24,7 +24,7 @@ Page {
 
     Component.onCompleted: {
         sh.run("hostnamectl hostname 2>/dev/null || cat /etc/hostname", o => hostname = o.trim())
-        sh.run(shellWallpaper, o => wallpaper = o.trim() ? "file://" + o.trim() : "")
+        loadWallpaper()
         sh.run("nmcli -t -e yes -f NAME,TYPE c show --active", o => {
             const c = o.split("\n").filter(l => l).map(l => Nmcli.splitTerse(l))
                        .find(f => !/^(loopback|bridge|tun|wireguard|vpn)$/.test(f[1] || ""))
@@ -43,6 +43,18 @@ Page {
             updChecked = +l[1] || 0
         })
     }
+    // Hyprland: hyprpaper's wallpaper (the first monitor that has one); otherwise Plasma's
+    function loadWallpaper() {
+        if (desk.isHyprland)
+            sh.run(desk.hyprHelper + " wallpapers", o => {
+                let w = ""
+                try { w = (JSON.parse(o).find(m => m.path) || {}).path || "" } catch (e) {}
+                wallpaper = w ? "file://" + w : ""
+            })
+        else if (desk.kind !== "")
+            sh.run(shellWallpaper, o => wallpaper = o.trim() ? "file://" + o.trim() : "")
+    }
+    Connections { target: desk; function onKindChanged() { p.loadWallpaper() } }
     readonly property string shellWallpaper: "w=$(grep -m1 '^Image=' ~/.config/plasma-org.kde.plasma.desktop-appletsrc | cut -d= -f2-); w=${w#file://}; if [ -d \"$w\" ]; then f=$(ls -S \"$w\"/contents/images/* 2>/dev/null | head -1); [ -n \"$f\" ] && w=$f; fi; echo \"$w\""
 
     // hero
@@ -64,7 +76,7 @@ Page {
                 Layout.fillWidth: true
                 spacing: 4
                 Txt { text: p.hostname; font.pixelSize: 20; font.weight: Font.DemiBold }
-                Txt { text: "KDE Plasma"; secondary: true }
+                Txt { text: desk.name; secondary: true }
                 Txt {
                     text: "Rename"; color: theme.accent; Layout.topMargin: 4
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: app.go("about") }
@@ -99,8 +111,14 @@ Page {
     SettingCard { icon: "audio-volume-high-symbolic"; title: "Sound"; description: "Volume levels, output, input"; clickable: true; onClicked: app.go("sound") }
     SettingCard { icon: "folder-pictures-symbolic"; title: "Background"; description: "Wallpaper"; clickable: true; onClicked: app.go("background") }
     SettingCard {
+        visible: desk.supports("kde")
         icon: "palette-symbolic"; title: "Colors"; description: "Currently " + p.schemeName
         clickable: true; onClicked: app.go("colors")
+    }
+    SettingCard {
+        visible: !desk.supports("kde")
+        icon: "applications-games-symbolic"; title: "Gaming"; description: "Smart tab, MangoHud, OptiScaler"
+        clickable: true; onClicked: app.go("gaming")
     }
 
     SectionLabel { text: "Personalize your device"; visible: desk.supports("kde") }

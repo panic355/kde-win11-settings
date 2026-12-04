@@ -299,6 +299,16 @@ ApplicationWindow {
     K.Theme.highlightedTextColor: theme.accentText
     TapHandler { acceptedButtons: Qt.BackButton; onTapped: app.back() }
     TapHandler { acceptedButtons: Qt.ForwardButton; onTapped: app.forward() }
+    // The top strip moves the window, like a title bar (Hyprland draws none). Clicks still
+    // reach the back button: the handler only takes over once the mouse is dragged.
+    Item {
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        height: 48; z: 100
+        DragHandler {
+            target: null; acceptedButtons: Qt.LeftButton
+            onActiveChanged: if (active) app.startSystemMove()
+        }
+    }
     RowLayout {
         anchors.fill: parent
         spacing: 0
