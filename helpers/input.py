@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Keyboard layouts, typing and mouse/touchpad settings on KDE Plasma and Hyprland.
+
+  input.py catalog                  → JSON: keyboard layouts + variants and layout-switch keys (from xkb)
+  input.py DESKTOP get              → JSON: the settings below, as they are now
+  input.py DESKTOP set JSON         change some of them (same shape as `get`, only the keys given)
+  input.py DESKTOP switch N         make layout N (0 = first) the active one
+DESKTOP is kde or hyprland.
+
+  keyboard: layouts [ids], variants [ids, "" = default], options "xkb,options", current N,
+            repeatDelay ms, repeatRate per second, numlock "on" | "off" | "unchanged"
+  mouse:    present, leftHanded, speed -1…1, precision (pointer acceleration), naturalScroll, scrollFactor
+  touchpad: present, tapToClick, naturalScroll, disableWhileTyping, scrollFactor, speed
+
+KDE: layouts in kxkbrc (system default from localectl until changed), repeat/NumLock in
+kcminputrc, mouse and touchpad through KWin's InputDevice D-Bus objects (KWin saves those to
+kcminputrc itself). Hyprland: hypr.py's saved state → our generated config, applied live.
+"""
+import glob, importlib.util, json, os, re, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RULES = [p for p in ("/usr/share/X11/xkb/rules/evdev.lst", "/usr/share/X11/xkb/rules/base.lst") if os.path.exists(p)]
+SAFE = re.compile(r"^[A-Za-z0-9_,:()+.-]*$")      # xkb names: layouts, variants, options
+
+
+def run(*cmd, check=False):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+    if check and r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip() or cmd[0] + " failed")
+    return r.stdout
+
+
+# ---- catalog ---------------------------------------------------------------------------------
+def catalog():
+    layouts, variants, switches, sec = [], {}, [], ""
+    for line in open(RULES[0], encoding="utf-8", errors="replace") if RULES else []:
+        line = line.rstrip("\n")
+        if line.startswith("!"):
+            sec = line[1:].strip()
+            continue
+        m = re.match(r"\s+(\S+)\s+(.*)", line)
+        if not m:
+            continue
+        key, desc = m.groups()
+        if sec == "layout" and key != "custom":     # "custom": a placeholder for a user's own file
+            layouts.append({"id": key, "name": desc, "variants": []})
+        elif sec == "variant":
+            lay, _, name = desc.partition(": ")
+            variants.setdefault(lay, []).append({"id": key, "name": name or desc})
+        elif sec == "option" and key.startswith("grp:") and key.endswith("_toggle") and "bidir" not in key:
+            switches.append({"id": key, "name": desc})
+    for l in layouts:
+        l["variants"] = variants.get(l["id"], [])
+    layouts.sort(key=lambda l: l["name"].lower())
+    return {"layouts": layouts, "switches": switches}
+
+
+def split(s, n=None):
+    out = [x.strip() for x in (s or "").split(",")] if s else []
+    if n is not None:
+        out = (out + [""] * n)[:n]
+    return out
+
+
+def touchpad_present():
+    for f in glob.glob("/run/udev/data/c13:*"):
+        try:
+            if "E:ID_INPUT_TOUCHPAD=1" in open(f, errors="replace").read():
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def check_keyboard(kb):
+    for k in ("layouts", "variants"):
+        if k in kb and not (isinstance(kb[k], list) and all(isinstance(x, str) and SAFE.match(x) and "," not in x for x in kb[k])):
+            raise ValueError(k + " must be a list of xkb names")
+    if "layouts" in kb and not (1 <= len(kb["layouts"]) <= 4 and all(kb["layouts"])):
+        raise ValueError("keep between 1 and 4 keyboard layouts")
+    if "options" in kb and not (isinstance(kb["options"], str) and SAFE.match(kb["options"])):
+        raise ValueError("options must be xkb option names")
+
+
+def clamp(v, lo, hi):
+    return max(lo, min(hi, float(v)))
+
+
+# ---- KDE -----------------------------------------------------------------------------------
+def kread(f, g, k, default=""):
+    return run("kreadconfig6", "--file", f, "--group", g, "--key", k, "--default", default).strip()
+
+
+def kwrite(f, g, k, v):
+    run("kwriteconfig6", "--notify", "--file", f, "--group", g, "--key", k, str(v), check=True)
+
+
+def system_xkb():
+    out = {}
+    for line in run("localectl", "status").splitlines():
+        k, _, v = line.strip().partition(": ")
+        out[k] = v.strip()
+    return out
+
+
+def kde_layouts():
+    if kread("kxkbrc", "Layout", "Use", "false") == "true" and kread("kxkbrc", "Layout", "LayoutList"):
+        lays = split(kread("kxkbrc", "Layout", "LayoutList"))
+        return lays, split(kread("kxkbrc", "Layout", "VariantList"), len(lays)), kread("kxkbrc", "Layout", "Options")
+    sx = system_xkb()
+    lays = split(sx.get("X11 Layout", "")) or ["us"]
+    return lays, split(sx.get("X11 Variant", ""), len(lays)), sx.get("X11 Options", "")
+
+
+DEVICE_PATH = "/org/kde/KWin/InputDevice"
+DEVICE_IF = "org.kde.KWin.InputDevice"
+
+
+def busctl_json(*args):
+    out = run("busctl", "--user", "--json=short", *args)
+    return json.loads(out) if out.strip() else None
+
+
+def kwin_devices():
+    names = busctl_json("get-property", "org.kde.KWin", DEVICE_PATH, "org.kde.KWin.InputDeviceManager", "devicesSysNames")
+    devs = []
+    for sysname in (names or {}).get("data", []):
+        r = busctl_json("call", "org.kde.KWin", DEVICE_PATH + "/" + sysname, "org.freedesktop.DBus.Properties", "GetAll", "s", DEVICE_IF)
+        if not r:
+            continue
+        props = {k: v.get("data") for k, v in r["data"][0].items()}
+        props["sysName"] = sysname
+        devs.append(props)
+    return devs
+
+
+def kde_pointers():
+    """(mice, touchpads): real pointer devices. A game controller that also reports a pointer
+    (Steam Controller) comes after real mice, so a mouse's values are the ones shown."""
+    mice, pads = [], []
+    for d in kwin_devices():
+        if not d.get("pointer") or d.get("tabletTool") or d.get("isVirtual") or not d.get("enabled", True):
+            continue
+        (pads if d.get("touchpad") else mice).append(d)
+    mice.sort(key=lambda d: (not re.search(r"mouse|trackball|g\d{3}|mx ", d.get("name", ""), re.I),
+                             bool(re.search(r"controller|keyboard", d.get("name", ""), re.I))))
+    return mice, pads
+
+
+def kde_get():
+    lays, vars_, opts = kde_layouts()
+    try:
+        cur = int(run("qdbus6", "org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts.getLayout").strip() or 0)
+    except ValueError:
+        cur = 0
+    nl = kread("kcminputrc", "Keyboard", "NumLock", "2")
+    kb = {"layouts": lays, "variants": vars_, "options": opts, "current": cur,
+          "repeatDelay": int(float(kread("kcminputrc", "Keyboard", "RepeatDelay", "600"))),
+          "repeatRate": round(float(kread("kcminputrc", "Keyboard", "RepeatRate", "25"))),
+          "numlock": {"0": "on", "1": "off"}.get(nl, "unchanged")}
+    try:
+        mice, pads = kde_pointers()
+    except (ValueError, KeyError, subprocess.SubprocessError):
+        mice, pads = [], []
+    m = mice[0] if mice else {}
+    t = pads[0] if pads else {}
+    return {"keyboard": kb,
+            "mouse": {"present": bool(mice), "leftHanded": bool(m.get("leftHanded")),
+                      "speed": float(m.get("pointerAcceleration") or 0),
+                      "precision": not m.get("pointerAccelerationProfileFlat", False),
+                      "naturalScroll": bool(m.get("naturalScroll")), "scrollFactor": float(m.get("scrollFactor") or 1)},
+            "touchpad": {"present": bool(pads), "tapToClick": bool(t.get("tapToClick")),
+                         "naturalScroll": bool(t.get("naturalScroll")), "disableWhileTyping": bool(t.get("disableWhileTyping")),
+                         "scrollFactor": float(t.get("scrollFactor") or 1), "speed": float(t.get("pointerAcceleration") or 0)}}
+
+
+def kde_setprop(dev, prop, sig, value):
+    if sig == "b":
+        value = "true" if value else "false"
+    run("busctl", "--user", "set-property", "org.kde.KWin", DEVICE_PATH + "/" + dev["sysName"], DEVICE_IF, prop, sig, str(value), check=True)
+
+
+def kde_set(ch):
+    kb = ch.get("keyboard", {})
+    check_keyboard(kb)
+    if any(k in kb for k in ("layouts", "variants", "options")):
+        old_l, old_v, old_o = kde_layouts()
+        lays = kb.get("layouts", old_l)
+        vars_ = split(",".join(kb.get("variants", old_v if "layouts" not in kb else [""] * len(lays))), len(lays))
+        # keep custom display names with the layout they belong to
+        names = dict(zip(zip(old_l, split(",".join(old_v), len(old_l))),
+                         split(kread("kxkbrc", "Layout", "DisplayNames"), len(old_l))))
+        kwrite("kxkbrc", "Layout", "Use", "true")
+        kwrite("kxkbrc", "Layout", "ResetOldOptions", "true")
+        kwrite("kxkbrc", "Layout", "LayoutList", ",".join(lays))
+        kwrite("kxkbrc", "Layout", "VariantList", ",".join(vars_))
+        kwrite("kxkbrc", "Layout", "DisplayNames", ",".join(names.get((l, v), "") for l, v in zip(lays, vars_)))
+        kwrite("kxkbrc", "Layout", "Options", kb.get("options", old_o))
+        run("dbus-send", "--session", "--type=signal", "/Layouts", "org.kde.keyboard.reloadConfig")
+    if "repeatDelay" in kb:
+        kwrite("kcminputrc", "Keyboard", "RepeatDelay", int(clamp(kb["repeatDelay"], 100, 2000)))
+        kwrite("kcminputrc", "Keyboard", "KeyRepeat", "repeat")
+    if "repeatRate" in kb:
+        kwrite("kcminputrc", "Keyboard", "RepeatRate", "%.2f" % clamp(kb["repeatRate"], 1, 100))
+        kwrite("kcminputrc", "Keyboard", "KeyRepeat", "repeat")
+    if "numlock" in kb:
+        kwrite("kcminputrc", "Keyboard", "NumLock", {"on": 0, "off": 1}.get(kb["numlock"], 2))
+    mouse, pad = ch.get("mouse", {}), ch.get("touchpad", {})
+    if mouse or pad:
+        mice, pads = kde_pointers()
+        for devs, c in ((mice, mouse), (pads, pad)):
+            for d in devs:
+                if "leftHanded" in c and d.get("supportsLeftHanded"):
+                    kde_setprop(d, "leftHanded", "b", c["leftHanded"])
+                if "speed" in c and d.get("supportsPointerAcceleration"):
+                    kde_setprop(d, "pointerAcceleration", "d", clamp(c["speed"], -1, 1))
+                if "precision" in c and d.get("supportsPointerAccelerationProfileFlat"):
+                    kde_setprop(d, "pointerAccelerationProfileFlat", "b", not c["precision"])
+                    kde_setprop(d, "pointerAccelerationProfileAdaptive", "b", bool(c["precision"]))
+                if "naturalScroll" in c and d.get("supportsNaturalScroll"):
+                    kde_setprop(d, "naturalScroll", "b", c["naturalScroll"])
+                if "scrollFactor" in c:
+                    kde_setprop(d, "scrollFactor", "d", clamp(c["scrollFactor"], 0.1, 10))
+                if "tapToClick" in c and d.get("tapFingerCount", 0) > 0:
+                    kde_setprop(d, "tapToClick", "b", c["tapToClick"])
+                if "disableWhileTyping" in c and d.get("supportsDisableWhileTyping"):
+                    kde_setprop(d, "disableWhileTyping", "b", c["disableWhileTyping"])
+
+
+def kde_switch(n):
+    run("qdbus6", "org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts.setLayout", str(int(n)), check=True)
+
+
+# ---- Hyprland --------------------------------------------------------------------------------
+def hypr():
+    spec = importlib.util.spec_from_file_location("hypr", os.path.join(HERE, "hypr.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def hyprland_get():
+    h = hypr()
+    def opt(name):
+        try:
+            o = json.loads(h.hyprctl("getoption", "input:" + name, "-j"))
+        except ValueError:
+            return None
+        for k in ("str", "int", "float", "bool"):
+            if k in o:
+                return "" if o[k] == "[[EMPTY]]" else o[k]
+        return None
+    try:
+        devs = json.loads(h.hyprctl("devices", "-j") or "{}")
+    except ValueError:
+        devs = {}
+    kbs = devs.get("keyboards", [])
+    main = next((k for k in kbs if k.get("main")), kbs[0] if kbs else {})
+    lays = split(opt("kb_layout")) or ["us"]
+    accel = opt("accel_profile") or ""
+    return {"keyboard": {"layouts": lays, "variants": split(opt("kb_variant"), len(lays)), "options": opt("kb_options") or "",
+                         "current": int(main.get("active_layout_index", 0) or 0),
+                         "repeatDelay": int(opt("repeat_delay") or 600), "repeatRate": int(opt("repeat_rate") or 25),
+                         "numlock": "on" if opt("numlock_by_default") else "off"},
+            "mouse": {"present": bool(devs.get("mice")), "leftHanded": bool(opt("left_handed")),
+                      "speed": float(opt("sensitivity") or 0), "precision": accel != "flat",
+                      "naturalScroll": bool(opt("natural_scroll")), "scrollFactor": float(opt("scroll_factor") or 1)},
+            "touchpad": {"present": touchpad_present(), "tapToClick": bool(opt("touchpad:tap_to_click")),
+                         "naturalScroll": bool(opt("touchpad:natural_scroll")),
+                         "disableWhileTyping": bool(opt("touchpad:disable_while_typing")),
+                         "scrollFactor": float(opt("touchpad:scroll_factor") or 1), "speed": 0.0}}
+
+
+def hyprland_input(ch):
+    """Unified changes → Hyprland's `input` options."""
+    kb, m, t = ch.get("keyboard", {}), ch.get("mouse", {}), ch.get("touchpad", {})
+    check_keyboard(kb)
+    out = {}
+    if "layouts" in kb:
+        out["kb_layout"] = ",".join(kb["layouts"])
+        out["kb_variant"] = ",".join(split(",".join(kb.get("variants", [])), len(kb["layouts"])))
+    elif "variants" in kb:
+        out["kb_variant"] = ",".join(kb["variants"])
+    if "options" in kb:
+        out["kb_options"] = kb["options"]
+    if "repeatDelay" in kb:
+        out["repeat_delay"] = int(clamp(kb["repeatDelay"], 100, 2000))
+    if "repeatRate" in kb:
+        out["repeat_rate"] = int(clamp(kb["repeatRate"], 1, 100))
+    if "numlock" in kb:
+        out["numlock_by_default"] = kb["numlock"] == "on"
+    if "leftHanded" in m:
+        out["left_handed"] = bool(m["leftHanded"])
+    if "speed" in m:
+        out["sensitivity"] = round(clamp(m["speed"], -1, 1), 3)
+    if "precision" in m:
+        out["accel_profile"] = "adaptive" if m["precision"] else "flat"
+    if "naturalScroll" in m:
+        out["natural_scroll"] = bool(m["naturalScroll"])
+    if "scrollFactor" in m:
+        out["scroll_factor"] = round(clamp(m["scrollFactor"], 0.1, 10), 2)
+    tp = {}
+    for k, hk in (("tapToClick", "tap_to_click"), ("naturalScroll", "natural_scroll"), ("disableWhileTyping", "disable_while_typing")):
+        if k in t:
+            tp[hk] = bool(t[k])
+    if "scrollFactor" in t:
+        tp["scroll_factor"] = round(clamp(t["scrollFactor"], 0.1, 10), 2)
+    if tp:
+        out["touchpad"] = tp
+    return out
+
+
+def hyprland_set(ch):
+    h = hypr()
+    opts = hyprland_input(ch)
+    if not opts:
+        return
+    with h.Lock():
+        h.set_input(opts)
+
+
+def hyprland_switch(n):
+    hypr().hyprctl("switchxkblayout", "all", str(int(n)), check=True)
+
+
+def main(argv):
+    try:
+        if len(argv) == 2 and argv[1] == "catalog":
+            print(json.dumps(catalog()))
+            return 0
+        if len(argv) >= 3 and argv[1] in ("kde", "hyprland"):
+            d, cmd = argv[1], argv[2]
+            if cmd == "get" and len(argv) == 3:
+                print(json.dumps(kde_get() if d == "kde" else hyprland_get()))
+                return 0
+            if cmd == "set" and len(argv) == 4:
+                ch = json.loads(argv[3])
+                if not isinstance(ch, dict):
+                    raise ValueError("changes must be a JSON object")
+                (kde_set if d == "kde" else hyprland_set)(ch)
+                return 0
+            if cmd == "switch" and len(argv) == 4:
+                (kde_switch if d == "kde" else hyprland_switch)(argv[3])
+                return 0
+        print(__doc__, file=sys.stderr)
+        return 2
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        msg = str(e).strip()
+        print("input.py: " + (msg.splitlines()[-1] if msg else "failed"), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

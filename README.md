@@ -13,6 +13,8 @@ the other are shown dimmed with a note ("Only on KDE Plasma"), so nothing silent
 On Hyprland:
 - **Display** (resolution, refresh rate, scale, orientation, VRR) goes through `hyprctl`
 - **Background** pictures go through hyprpaper, **night light** through hyprsunset
+- **Keyboard** (layouts, switch keys, repeat, NumLock) and **mouse & touchpad** set Hyprland's
+  `input` options
 - Changes apply right away and are saved to `~/.config/hypr/kde-win11-settings.lua` (or `.conf`
   on older Hyprland) and a marked block in `hyprpaper.conf`. Your own config is only changed when
   you press **Load at startup**, which adds the one line that loads that file.
@@ -24,7 +26,7 @@ On Hyprland:
 ## Pages
 
 - **System**: display, sound and per-app volume mixer, power, storage, about
-- **Bluetooth & devices**, **Network & internet** (Wi-Fi)
+- **Bluetooth & devices**: keyboard layouts and typing, mouse & touchpad; **Network & internet** (Wi-Fi)
 - **Personalization**: background (per monitor, video and Wallpaper Engine), colors, themes
 - **Apps**: installed apps with size and uninstall (pacman, AUR, Flatpak)
 - **Accounts**, **Time & language**, **Accessibility**, **Privacy & security**

@@ -17,6 +17,7 @@ loads our file (the app only runs that when you press the button for it).
   hypr.py smarttab on|off                         Super taps hide/restore a fullscreen game (super-tap.py)
   hypr.py smarttab-fallback KIND VALUE            what Super does otherwise: exec CMD | dispatch LUA | none -
   hypr.py include
+Keyboard and mouse options (input.py uses set_input) are kept in the same state and file.
 """
 import fcntl, glob, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 
@@ -97,6 +98,72 @@ SUPER_TAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "super-tap.
 SMART_KEY = "SUPER + Super_L"
 
 
+def to_lua(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    if isinstance(v, dict):
+        return "{ " + ", ".join("%s = %s" % (k, to_lua(x)) for k, x in sorted(v.items())) + " }"
+    return lua_str(v)
+
+
+INPUT_KEYS = {"kb_layout": str, "kb_variant": str, "kb_options": str, "repeat_rate": int, "repeat_delay": int,
+              "numlock_by_default": bool, "sensitivity": float, "accel_profile": str, "natural_scroll": bool,
+              "scroll_factor": float, "left_handed": bool}
+TOUCHPAD_KEYS = {"tap_to_click": bool, "natural_scroll": bool, "disable_while_typing": bool, "scroll_factor": float}
+CONF_NAMES = {"tap_to_click": "tap-to-click"}         # hyprlang's spelling
+
+
+def check_input(opts):
+    for k, v in opts.items():
+        if k == "touchpad" and isinstance(v, dict):
+            check_input_keys(v, TOUCHPAD_KEYS)
+        else:
+            check_input_keys({k: v}, INPUT_KEYS)
+
+
+def check_input_keys(d, allowed):
+    for k, v in d.items():
+        t = allowed.get(k)
+        if t is None:
+            raise ValueError("unknown input option: " + k)
+        if t is bool and not isinstance(v, bool) or t is not bool and (isinstance(v, bool) or not isinstance(v, (int, float) if t is not str else str)):
+            raise ValueError("wrong value for input option " + k)
+        if t is str and not re.fullmatch(r"[A-Za-z0-9_,:()+.-]*", v):
+            raise ValueError("input option %s can only hold xkb names" % k)
+
+
+def input_conf_lines(inp, prefix="input:"):
+    out = []
+    for k, v in sorted(inp.items()):
+        if isinstance(v, dict):
+            out += input_conf_lines(v, prefix + k + ":")
+        else:
+            out.append("%s%s = %s" % (prefix, CONF_NAMES.get(k, k), ("true" if v else "false") if isinstance(v, bool) else v))
+    return out
+
+
+def set_input(opts):
+    """Apply Hyprland `input` options now and keep them in our config (later ones win over the
+    same options in your own config, which loads our file at the end)."""
+    check_input(opts)
+    if flavour() == "lua":
+        hyprctl("eval", "hl.config({ input = %s })" % to_lua(opts), check=True)
+    else:
+        for line in input_conf_lines(opts):
+            k, v = line.split(" = ", 1)
+            hyprctl("keyword", k, v, check=True)
+    st = load_state()
+    inp = st.setdefault("input", {})
+    for k, v in opts.items():
+        if isinstance(v, dict):
+            inp.setdefault(k, {}).update(v)
+        else:
+            inp[k] = v
+    save_state(st)
+
+
 def smart_lines(st):
     """Lua lines binding Super (alone, on release) to super-tap.py, replacing any other such bind."""
     if not st.get("smartTab", {}).get("enabled"):
@@ -125,12 +192,15 @@ def write_managed(st):
             lines.append('hl.on("hyprland.start", function ()')
             lines += ["    hl.exec_cmd(%s)" % lua_str(c) for c in starts]
             lines.append("end)")
+        if st.get("input"):
+            lines.append("hl.config({ input = %s })" % to_lua(st["input"]))
         lines += smart_lines(st)
     else:
         lines.append("# Written by Settings (Fluent): changes made in the app replace this file.")
         for name, m in sorted(st.get("monitors", {}).items()):
             lines.append("monitor = %s,%s,%s,%s,transform,%d,vrr,%d" % (name, m["mode"], m["position"], m["scale"], int(m["transform"]), int(m["vrr"])))
         lines += ["exec-once = " + c for c in starts]
+        lines += input_conf_lines(st.get("input", {}))
     atomic_write(managed(), "\n".join(lines) + "\n")
 
 
@@ -385,7 +455,7 @@ def state():
     st = load_state()
     return {"flavour": flavour(), "main": main, "managed": managed(), "included": inc,
             "hasSaved": bool(st.get("monitors") or st.get("wallpapers") or st.get("nightlight", {}).get("on")
-                             or st.get("smartTab", {}).get("enabled")),
+                             or st.get("smartTab", {}).get("enabled") or st.get("input")),
             "hyprpaper": {"installed": bool(shutil.which("hyprpaper")), "running": running("hyprpaper")},
             "hyprsunset": {"installed": bool(shutil.which("hyprsunset")), "running": running("hyprsunset")},
             "nightlight": st.get("nightlight", {"on": False, "temp": 4500}),

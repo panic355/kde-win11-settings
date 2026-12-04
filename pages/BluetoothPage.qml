@@ -103,9 +103,8 @@ Page {
     }
 
     SectionLabel { text: "Device settings" }
-    SettingCard { requires: "kde"; icon: "input-mouse-symbolic"; title: "Mouse"; description: "Pointer speed, acceleration, scrolling"; external: true; clickable: true; onClicked: sh.kcm("kcm_mouse") }
-    SettingCard { requires: "kde"; icon: "input-touchpad-symbolic"; title: "Touchpad"; description: "Taps, gestures, scrolling, sensitivity"; external: true; clickable: true; onClicked: sh.kcm("kcm_touchpad") }
-    SettingCard { requires: "kde"; icon: "input-keyboard-symbolic"; title: "Keyboard"; description: "Layouts, repeat delay, NumLock"; external: true; clickable: true; onClicked: sh.kcm("kcm_keyboard") }
+    SettingCard { icon: "input-mouse-symbolic"; title: "Mouse & touchpad"; description: "Pointer speed, acceleration, scrolling, taps"; clickable: true; onClicked: app.go("mouse") }
+    SettingCard { icon: "input-keyboard-symbolic"; title: "Keyboard"; description: "Layouts, switching keys, repeat delay, NumLock"; clickable: true; onClicked: app.go("keyboard") }
     SettingCard { icon: "input-gamepad-symbolic"; title: "Game controllers"; external: true; clickable: true; onClicked: sh.kcm("kcm_gamecontroller") }
     SettingCard { icon: "printer-symbolic"; title: "Printers & scanners"; external: true; clickable: true; onClicked: sh.kcm("kcm_printer_manager") }
     SettingCard { requires: "kde"; icon: "drive-removable-media-symbolic"; title: "AutoPlay"; description: "Defaults for removable drives and memory cards"; external: true; clickable: true; onClicked: sh.kcm("kcm_solid_actions") }
